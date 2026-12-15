@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env*
+!.env.example
+.work/
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+src/contracts/addresses.json
+*.log
+*.key
+*.pem
