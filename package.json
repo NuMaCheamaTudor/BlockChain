@@ -1,0 +1,36 @@
+{
+  "name": "multisig-aa-lab",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "22.14.0",
+    "npm": "10.9.2"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "contracts": "node scripts/foundry.mjs forge build --root contracts",
+    "abi": "node scripts/export.mjs",
+    "spike": "npm run contracts && node scripts/spike.mjs",
+    "check": "node scripts/foundry.mjs forge fmt --root contracts --check && npm run contracts && node scripts/export.mjs --check && npm run build && node scripts/spike.mjs"
+  },
+  "dependencies": {
+    "ethers": "6.17.0",
+    "react": "19.2.9",
+    "react-dom": "19.2.9"
+  },
+  "devDependencies": {
+    "@account-abstraction/contracts": "0.8.0",
+    "@foundry-rs/anvil": "1.7.1",
+    "@foundry-rs/cast": "1.7.1",
+    "@foundry-rs/forge": "1.7.1",
+    "@openzeppelin/contracts": "5.4.0",
+    "@pimlico/alto": "0.0.21",
+    "vite": "7.3.8"
+  },
+  "overrides": {
+    "ethers": {
+      "ws": "8.23.2"
+    }
+  }
+}
