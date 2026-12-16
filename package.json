@@ -14,8 +14,10 @@
     "abi": "node scripts/export.mjs",
     "chain": "node scripts/foundry.mjs anvil --host 127.0.0.1 --port 8545 --chain-id 31337 --hardfork prague",
     "deploy": "node scripts/deploy.mjs",
+    "bundler": "node scripts/bundler.mjs",
+    "e2e": "node scripts/e2e.mjs",
     "spike": "npm run contracts && node scripts/spike.mjs",
-    "check": "node scripts/foundry.mjs forge fmt --root contracts --check && npm run contracts && node scripts/export.mjs --check && npm run test:contracts && npm run build && node scripts/spike.mjs && node scripts/deploy.mjs --fresh --fixture"
+    "check": "node scripts/foundry.mjs forge fmt --root contracts --check && npm run contracts && node scripts/export.mjs --check && npm run test:contracts && npm run build && node scripts/spike.mjs && node scripts/e2e.mjs --fresh --fixture"
   },
   "dependencies": {
     "ethers": "6.17.0",
