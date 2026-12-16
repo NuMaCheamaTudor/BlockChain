@@ -11,7 +11,8 @@ npm run chain              # terminal 1: Anvil 1.7.1 on 127.0.0.1:8545, chain 31
 npm run deploy             # product stack, writes src/contracts/addresses.json
 npm run deploy -- --fixture   # until M1 merges: Phase 0 probe factory, writes .work/fixture/addresses.json
 npm run bundler            # terminal 2: Alto 0.0.21 on 127.0.0.1:4337, needs the chain and the EntryPoint
-npm run e2e -- --fixture   # optional: one bundled 2-of-3 transfer against the running stack
+npm run e2e -- --fixture   # optional: the two-owner proposal flow against the running stack
+npm run dev                # terminal 3: Vite on 127.0.0.1:5173, same-origin /bundler proxy to Alto
 ```
 
 `npm run deploy` refuses to run until M1's `MultiSigAccount` and the product `WalletFactory` are built. It never writes a product manifest for the fixture. Set `RPC_URL` only to another loopback Anvil port. The deployment:
@@ -59,6 +60,8 @@ Every restart repeats these steps. Restart the bundler after resetting the chain
 
 Alto runs with `--no-safe-mode`, which is Phase 0's trusted-local configuration. Account validation, estimation, simulation and on-chain checks remain active. ERC-7562 tracing and reputation checks are off. Never expose this bundler to other machines. See [decisions](DECISIONS.md) and the [Phase 0 report](PHASE_0_REPORT.md).
 
+The browser app reaches Alto only through the Vite proxy: it sets `ctx.bundlerUrl = '/bundler'`, defined in [vite.config.js](../vite.config.js). Alto's CORS stays disabled, so other websites cannot call it. Usage of the client modules is in [M3 integration](handoffs/M3_WEB3_INTEGRATION.md).
+
 Check the bundler by hand:
 
 ```sh
@@ -67,7 +70,7 @@ curl -s -X POST -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"eth_supportedEntryPoints","params":[]}' http://127.0.0.1:4337
 ```
 
-`npm run e2e -- --fixture` is a minimal proof of the stack, not a client library. It:
+`npm run e2e -- --fixture` drives the stack through the client modules ([UserOperation.js](../src/utils/UserOperation.js), [SignatureUtils.js](../src/utils/SignatureUtils.js)) with two independent owner contexts exchanging a proposal file. To use the proxy, run it with `BUNDLER_URL=http://127.0.0.1:5173/bundler`. In Phase 1.2 it was a standalone proof that did the following:
 
 1. Creates a wallet through the deployed factory, owned by accounts 1–3, with account 4 as creator.
 2. Funds the wallet with ETH.
