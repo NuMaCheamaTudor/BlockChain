@@ -11,12 +11,12 @@ import { binary } from './foundry.mjs'
 
 const host = '127.0.0.1'
 const children = []
-const stop = () => children.forEach(child => child.kill())
+export const stop = () => children.forEach(child => child.kill())
 process.on('exit', stop)
 process.on('SIGINT', () => process.exit(130))
 process.on('SIGTERM', () => process.exit(143))
 
-async function port() {
+export async function port() {
   const server = createServer()
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, host, resolve))
   const number = server.address().port
@@ -24,7 +24,7 @@ async function port() {
   return number
 }
 
-async function start(command, args, url, env) {
+export async function start(command, args, url, env) {
   const child = spawn(command, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env })
   children.push(child)
   let log = ''
