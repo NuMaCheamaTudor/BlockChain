@@ -80,7 +80,7 @@ curl -s -X POST -H 'content-type: application/json' \
 6. Polls the receipt and checks the balances, the nonce and the deposit.
 7. Shows that an altered operation with a recomputed hash is rejected, and that the executed file is stale.
 
-The bundler-level AA24 and AA25 rejections stay covered by the Phase 0 spike in `npm run check`.
+Raw-signature rejections below the module layer stay covered by the Phase 0 spike in `npm run check`: AA24 at Alto and at the EntryPoint, and AA25 at the EntryPoint.
 
 Each infrastructure gap gets a specific error naming the command that fixes it: no chain, no EntryPoint, a missing or stale manifest, no bundler, or a port already in use.
 

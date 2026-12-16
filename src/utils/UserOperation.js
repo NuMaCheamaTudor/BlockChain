@@ -79,7 +79,7 @@ function decodeRevert(data) {
 function bundlerError(method, error) {
   const message = String(error?.message ?? 'Bundler error')
   const aa = /AA\d\d/.exec(message)?.[0]
-  const revert = /0x[0-9a-fA-F]{8,}/.exec(typeof error?.data === 'string' ? error.data : message)?.[0]
+  const revert = typeof error?.data === 'string' ? error.data : /reason: (0x[0-9a-fA-F]{8,})/.exec(message)?.[1]
   const reason = revert ? decodeRevert(revert) : null
   const code = {
     AA20: 'DOMAIN', AA21: 'INSUFFICIENT_FUNDS', AA22: 'INVALID_PROPOSAL', AA23: 'INVALID_SIGNATURE',
@@ -292,7 +292,8 @@ export async function prepare(ctx, transfer, limits = {}) {
   }
   const { ep, threshold, nonce } = await load(ctx)
   await requireAssets(ctx, canonical)
-  const { standard } = await bundler(ctx, 'pimlico_getUserOperationGasPrice', [])
+  const { standard } = await bundler(ctx, 'pimlico_getUserOperationGasPrice', []) ?? {}
+  if (!standard) throw fail('BUNDLER', 'Bundler did not quote UserOperation fees')
   const maxFeePerGas = limits.maxFeePerGas ?? BigInt(standard.maxFeePerGas)
   const maxPriorityFeePerGas = limits.maxPriorityFeePerGas ?? BigInt(standard.maxPriorityFeePerGas)
   if (maxPriorityFeePerGas > maxFeePerGas) throw fail('INVALID_PROPOSAL', 'Priority fee exceeds the fee cap')
