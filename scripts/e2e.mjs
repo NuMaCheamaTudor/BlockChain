@@ -1,151 +1,142 @@
-// Minimal end-to-end proof of the local ERC-4337 stack, not the Phase 1.3 client modules:
-// factory wallet, bundler fee and gas estimate, prefund, owner approvals, eth_sendUserOperation,
-// receipt, on-chain effects and rejections at the bundler.
+// End-to-end proof of the M2 client modules on the local ERC-4337 stack. Two independent owner contexts
+// exchange a proposal file, then the second submits through the real Alto bundler.
+// Signers are ethers BrowserProviders over an EIP-1193 bridge to Anvil's unlocked test accounts: the
+// same personal_sign path MetaMask serves, but not MetaMask itself.
 //   node scripts/e2e.mjs --fixture          against npm run chain, npm run deploy -- --fixture, npm run bundler
 //   node scripts/e2e.mjs --fresh --fixture  disposable chain and bundler on free loopback ports (npm run check)
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { Contract, Interface, concat, getAddress, getBytes, parseEther, solidityPacked, toQuantity } from 'ethers'
+import { BrowserProvider, Contract, Interface, parseEther, parseUnits } from 'ethers'
 import { deployStack, freshChain, manifestPath } from './deploy.mjs'
-import {
-  artifact, assertBundler, attestEntryPoint, entryPoint, localChain, port, reference, rpc, startAlto, stop
-} from './local.mjs'
+import { artifact, assertBundler, attestEntryPoint, entryPoint, localChain, port, reference, rpc, startAlto, stop } from './local.mjs'
+import { addApproval, signApproval } from '../src/utils/SignatureUtils.js'
+import { exportProposal, importProposal, inspect, pack, prepare, receipt, submit } from '../src/utils/UserOperation.js'
 
 const flags = process.argv.slice(2)
 for (const flag of flags) assert(['--fixture', '--fresh'].includes(flag), `Unknown option ${flag}`)
 const fixture = flags.includes('--fixture')
 const fresh = flags.includes('--fresh')
-// v1 local floors for 2-of-3 and the 125% headroom rule.
-const FLOOR = { callGasLimit: 100000n, verificationGasLimit: 200000n, preVerificationGas: 100000n }
-const withHeadroom = (estimate, floor) => {
-  const scaled = (BigInt(estimate) * 125n + 99n) / 100n
-  return scaled > floor ? scaled : floor
-}
-const pair = (high, low) => solidityPacked(['uint128', 'uint128'], [high, low])
-const pack = (op, signature = '0x') => ({
-  sender: op.sender, nonce: op.nonce, initCode: '0x', callData: op.callData,
-  accountGasLimits: pair(op.verificationGasLimit, op.callGasLimit), preVerificationGas: op.preVerificationGas,
-  gasFees: pair(op.maxPriorityFeePerGas, op.maxFeePerGas), paymasterAndData: '0x', signature
-})
 
-let url, bundler, addresses
+let url, bundlerUrl, deployment
 if (fresh) {
   url = await freshChain()
-  addresses = await deployStack(url, { fixture })
+  deployment = await deployStack(url, { fixture })
   const chain = await localChain(url)
-  ;({ bundler } = await startAlto({ url, admin: (await chain.listAccounts())[0], port: await port() }))
+  ;({ bundler: bundlerUrl } = await startAlto({ url, admin: (await chain.listAccounts())[0], port: await port() }))
   chain.destroy()
 } else {
   url = process.env.RPC_URL ?? 'http://127.0.0.1:8545'
-  bundler = process.env.BUNDLER_URL ?? 'http://127.0.0.1:4337'
+  bundlerUrl = process.env.BUNDLER_URL ?? 'http://127.0.0.1:4337'
   const path = manifestPath(fixture)
   if (!existsSync(path)) throw Error(`No manifest at ${path}. Run npm run deploy${fixture ? ' -- --fixture' : ''}.`)
-  addresses = artifact(path)
+  deployment = artifact(path)
 }
+
 const provider = await localChain(url)
+// One BrowserProvider per owner, as each owner's own browser and wallet would be.
+const browser = () => new BrowserProvider({ request: ({ method, params }) => rpc(url, method, params ?? []) }, 31337)
+const rejectsWith = async (promise, code, label) => {
+  await assert.rejects(promise, error => error.code === code || assert.fail(`${label}: ${error.code} ${error.message}`))
+  console.log(`  rejected ${label}: ${code}`)
+}
+const throwsWith = (fn, code, label) => rejectsWith(Promise.resolve().then(fn), code, label)
 try {
   await attestEntryPoint(provider)
-  await assertBundler(bundler)
-  if (await provider.getCode(addresses.factory) === '0x') throw Error('Manifest is stale. Run npm run deploy again.')
-  const alto = (method, ...params) => rpc(bundler, method, params)
-  const [admin, a, b, c, creator, recipient] = await provider.listAccounts()
-  const accountABI = new Interface(artifact('src/contracts/abi/IMultiSigAccount.json'))
+  await assertBundler(bundlerUrl)
+  if (await provider.getCode(deployment.factory) === '0x') throw Error('Manifest is stale. Run npm run deploy again.')
+  const [admin, a, b, c, creator, recipient, outsider] = await provider.listAccounts()
+  const ownerA = browser()
+  const ownerB = browser()
   const ep = new Contract(entryPoint, reference.abi, admin)
-  const factory = new Contract(addresses.factory, artifact('src/contracts/abi/IWalletFactory.json'), creator)
+  const factoryABI = new Interface(artifact('src/contracts/abi/IWalletFactory.json'))
 
-  // A new 2-of-3 wallet, located through the factory log in the mined receipt.
+  // 1. A 2-of-3 wallet from the factory, found through the mined log and owner discovery.
+  const factory = new Contract(deployment.factory, factoryABI, await ownerA.getSigner(creator.address))
   const created = await (await factory.createAccount([a.address, b.address, c.address], 2)).wait()
-  const event = created.logs.filter(log => log.address === factory.target)
-    .map(log => factory.interface.parseLog(log)).find(e => e?.name === 'AccountCreated')
-  assert(event && event.args.creator === creator.address && event.args.threshold === 2n)
-  const sender = event.args.account
-  const wallet = new Contract(sender, accountABI, provider)
-  assert.equal(await wallet.entryPoint(), entryPoint)
-  assert.equal(await wallet.threshold(), 2n)
+  const wallet = created.logs.filter(log => log.address === factory.target).map(log => factoryABI.parseLog(log))
+    .find(event => event?.name === 'AccountCreated').args.account
+  assert((await factory.getAccountsByOwner(b.address)).includes(wallet))
   const amount = parseEther('0.01')
-  await (await admin.sendTransaction({ to: sender, value: amount * 3n })).wait()
-  console.log('Wallet', sender, 'created in', created.hash, 'and funded with', amount * 3n, 'wei')
+  await (await admin.sendTransaction({ to: wallet, value: amount * 3n })).wait()
+  console.log(`1. Wallet ${wallet} (owners 1-3, threshold 2) created in ${created.hash}, funded 0.03 ETH`)
 
-  // Unsigned operation, bundler fee quote and an estimate with placeholder approvals.
-  const nonce = await ep.getNonce(sender, 0)
-  assert.equal(nonce, 0n)
-  const { standard } = await alto('pimlico_getUserOperationGasPrice')
-  const op = {
-    sender, nonce: toQuantity(nonce), callData: accountABI.encodeFunctionData('execute', [recipient.address, amount, '0x']),
-    callGasLimit: toQuantity(FLOOR.callGasLimit), verificationGasLimit: toQuantity(FLOOR.verificationGasLimit),
-    preVerificationGas: toQuantity(FLOOR.preVerificationGas),
-    maxFeePerGas: toQuantity(BigInt(standard.maxFeePerGas)), maxPriorityFeePerGas: toQuantity(BigInt(standard.maxPriorityFeePerGas))
-  }
-  const cost = () => (BigInt(op.callGasLimit) + BigInt(op.verificationGasLimit) + BigInt(op.preVerificationGas)) *
-    BigInt(op.maxFeePerGas)
-  const estimateGas = () =>
-    alto('eth_estimateUserOperationGas', { ...op, signature: '0x' + 'ff'.repeat(65 * 2) }, entryPoint)
+  const ctxA = { provider: ownerA, bundlerUrl, deployment, wallet }
+  const ctxB = { provider: ownerB, bundlerUrl, deployment, wallet }
+  const transfer = { asset: 'ETH', recipient: recipient.address, amount }
 
-  // Prefund boundary: the account pays nothing during validation, so the bundler refuses an empty deposit.
-  assert.equal(await ep.balanceOf(sender), 0n)
-  await assert.rejects(estimateGas(), /AA21/)
-  console.log('Bundler rejected the operation without EntryPoint deposit: AA21')
-  await (await ep.depositTo(sender, { value: cost() })).wait()
-  const estimate = await estimateGas()
-  for (const key of Object.keys(FLOOR)) op[key] = toQuantity(withHeadroom(estimate[key], FLOOR[key]))
-  const maxCost = cost()
-  const deposited = await ep.balanceOf(sender)
-  if (deposited < maxCost) await (await ep.depositTo(sender, { value: maxCost - deposited })).wait()
-  const deposit = await ep.balanceOf(sender)
-  assert(deposit >= maxCost)
-  const hash = await ep.getUserOpHash(pack(op))
-  console.log('Estimate', estimate, 'signed limits', op, 'max cost', maxCost, 'deposit', deposit, 'hash', hash)
+  // 2-3. Owner A prepares. The first attempt reports the deposit estimation needs.
+  let required
+  await assert.rejects(prepare(ctxA, transfer), error => error.code === 'INSUFFICIENT_FUNDS' && (required = error.required) > 0n)
+  await (await ep.depositTo(wallet, { value: required })).wait()
+  const proposal = await prepare(ctxA, transfer)
+  const view = await inspect(ctxA, proposal)
+  if (view.deposit < view.maxCost) await (await ep.depositTo(wallet, { value: view.maxCost - view.deposit })).wait()
+  console.log(`2-3. Proposal ${proposal.userOpHash}: limits call ${BigInt(proposal.userOperation.callGasLimit)}, ` +
+    `verification ${BigInt(proposal.userOperation.verificationGasLimit)}, preVerification ` +
+    `${BigInt(proposal.userOperation.preVerificationGas)}, maxFee ${BigInt(proposal.userOperation.maxFeePerGas)}; ` +
+    `max cost ${view.maxCost} wei, deposit ${view.deposit} -> ${await ep.balanceOf(wallet)} (estimate needed ${required})`)
 
-  // Owners 1 and 2 approve the 32-byte hash with personal_sign. Approvals ascend by address.
-  const approve = async signer => ({ signer: signer.address, signature: await signer.signMessage(getBytes(hash)) })
-  const approvals = [await approve(a), await approve(b)].sort((x, y) => BigInt(x.signer) < BigInt(y.signer) ? -1 : 1)
-  const both = concat(approvals.map(x => x.signature))
-  const send = signature => alto('eth_sendUserOperation', { ...op, signature }, entryPoint)
-  const unchanged = async (label, recipientBefore) => {
-    assert.equal(await ep.getNonce(sender, 0), nonce, `${label}: nonce moved`)
-    assert.equal(await provider.getBalance(recipient.address), recipientBefore, `${label}: recipient balance moved`)
-  }
+  // 4-5. Owner A approves and exports the partially signed file.
+  const approvalA = await signApproval(await ownerA.getSigner(a.address), proposal.userOpHash)
+  const partial = addApproval(proposal, approvalA, view.owners, view.threshold)
+  const partialText = exportProposal(partial)
+  console.log(`4-5. Owner ${approvalA.signer} approved; exported ${partialText.length} bytes with 1 of 2 approvals`)
+  await throwsWith(() => addApproval(partial, approvalA, view.owners, view.threshold), 'INVALID_SIGNATURE', 'duplicate approval')
+  assert.equal(partial.signatures.length, 1)
+  const stranger = await signApproval(await ownerA.getSigner(outsider.address), proposal.userOpHash)
+  await throwsWith(() => addApproval(partial, stranger, view.owners, view.threshold), 'INVALID_SIGNATURE', 'non-owner approval')
+  await rejectsWith(submit(ctxA, partial), 'INSUFFICIENT_SIGNATURES', 'submission below threshold')
+
+  // 6-7. Owner B imports the file independently, re-inspects and adds the second approval.
+  const imported = await importProposal(ctxB, partialText)
+  const seen = await inspect(ctxB, imported)
+  assert.deepEqual(seen.transfer, transfer)
+  const approvalB = await signApproval(await ownerB.getSigner(b.address), imported.userOpHash)
+  const complete = addApproval(imported, approvalB, seen.owners, seen.threshold)
+  const completeText = exportProposal(complete)
+  console.log(`6-7. Owner ${approvalB.signer} imported, saw ${seen.transfer.amount} wei to ${seen.transfer.recipient}, approved: 2 of 2`)
+
+  // An attacker raises the fee and recomputes the hash: the approvals no longer authorize it.
+  const altered = structuredClone(complete)
+  altered.userOperation.maxFeePerGas = '0x' + (BigInt(altered.userOperation.maxFeePerGas) + 1n).toString(16)
+  altered.userOpHash = await ep.getUserOpHash(pack(altered.userOperation))
+  await rejectsWith(importProposal(ctxB, JSON.stringify(altered)), 'INVALID_SIGNATURE', 'modified operation with recomputed hash')
+  assert.equal(await receipt(ctxB, '0x' + '00'.repeat(32)), null)
+
+  // 8-10. Submit through Alto, poll the receipt, verify effects on chain.
   const recipientBefore = await provider.getBalance(recipient.address)
-
-
-  // One approval is below the threshold.
-  await assert.rejects(send(approvals[0].signature), /AA24|Invalid UserOp signature/)
-  await unchanged('one approval', recipientBefore)
-  console.log('Bundler rejected a single approval: AA24, nonce and recipient unchanged')
-
-  const walletBefore = await provider.getBalance(sender)
-  assert.equal(await send(both), hash)
-  let result
-  for (let i = 0; i < 80 && !result; ++i) {
+  const walletBefore = await provider.getBalance(wallet)
+  const depositBefore = await ep.balanceOf(wallet)
+  const hash = await submit(ctxB, await importProposal(ctxB, completeText))
+  let result = null
+  for (let i = 0; i < 80 && result === null; ++i) {
     await sleep(250)
-    result = await alto('eth_getUserOperationReceipt', hash)
+    result = await receipt(ctxB, hash)
   }
-  assert(result, 'No UserOperation receipt within 20 seconds')
-  assert(result.success && result.userOpHash === hash && getAddress(result.sender) === sender)
-  const receipt = await provider.getTransactionReceipt(result.receipt.transactionHash)
-  assert.equal(receipt.status, 1)
-  assert.equal(receipt.to, entryPoint)
-  const opEvent = receipt.logs.filter(l => l.address === entryPoint).map(l => ep.interface.parseLog(l))
-    .find(e => e?.name === 'UserOperationEvent' && e.args.userOpHash === hash)
-  assert(opEvent?.args.success && opEvent.args.sender === sender && opEvent.args.nonce === nonce)
-  const executed = receipt.logs.filter(l => l.address === sender).map(l => accountABI.parseLog(l))
-    .find(e => e?.name === 'Executed')
-  assert(executed?.args.target === recipient.address && executed.args.value === amount)
+  assert(result, 'No receipt within 20 seconds')
+  assert.equal(result.status, 'success', result.reason)
   assert.equal(await provider.getBalance(recipient.address) - recipientBefore, amount)
-  assert.equal(walletBefore - await provider.getBalance(sender), amount)
-  assert.equal(await ep.getNonce(sender, 0), nonce + 1n)
-  assert.equal(await ep.balanceOf(sender), deposit - opEvent.args.actualGasCost)
-  assert(opEvent.args.actualGasCost <= maxCost)
-  console.log('UserOperation', hash, 'executed in transaction', receipt.hash, 'block', receipt.blockNumber,
-    'recipient +', amount, 'wei, nonce 0 -> 1, actualGasUsed', opEvent.args.actualGasUsed,
-    'actualGasCost', opEvent.args.actualGasCost, 'of max', maxCost)
+  assert.equal(walletBefore - await provider.getBalance(wallet), amount)
+  assert.equal(await ep.getNonce(wallet, 0), 1n)
+  assert.equal(depositBefore - await ep.balanceOf(wallet), result.actualGasCost)
+  console.log(`8-10. UserOperation ${hash} succeeded in ${result.txHash}: recipient +${amount} wei, nonce 0 -> 1, ` +
+    `actualGasUsed ${result.actualGasUsed}, actualGasCost ${result.actualGasCost} wei`)
 
-  // Restore the full prefund so the replay can fail only on the consumed nonce.
-  await (await ep.depositTo(sender, { value: maxCost - await ep.balanceOf(sender) })).wait()
-  await assert.rejects(send(both), /AA25/)
-  assert.equal(await ep.getNonce(sender, 0), nonce + 1n)
-  console.log('Bundler rejected the funded replay: AA25')
+  // The executed file is now stale for every owner.
+  await rejectsWith(importProposal(ctxA, completeText), 'STALE_NONCE', 'import of the executed proposal')
+  await rejectsWith(submit(ctxA, complete), 'STALE_NONCE', 'resubmission of the executed proposal')
+
+  // DemoToken encoding reaches the account. The Phase 0 probe is ETH-only and must refuse it.
+  if (fixture) {
+    const tokenABI = artifact('src/contracts/abi/IDemoToken.json')
+    const token = new Contract(deployment.demoToken, tokenABI, await ownerA.getSigner(a.address))
+    await (await token.transfer(wallet, parseUnits('5', 18))).wait()
+    await (await ep.depositTo(wallet, { value: parseEther('0.001') })).wait()
+    await assert.rejects(prepare(ctxA, { asset: 'TKN', recipient: recipient.address, amount: parseUnits('1', 18) }),
+      error => error.code === 'ESTIMATION' && /InvalidCall/.test(error.message) || assert.fail(error.message))
+    console.log('  fixture refused the TKN call shape during estimation: ESTIMATION InvalidCall() (ETH-only probe)')
+  }
 } finally {
   provider.destroy()
   stop()
