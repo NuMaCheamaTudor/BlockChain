@@ -276,48 +276,86 @@ async function authoritativeHash(ep, op) {
   return hash
 }
 
-/**
- * Builds an unsigned proposal for transfer = {asset: 'ETH'|'TKN', recipient, amount: bigint}. Reads
- * nonce key 0, quotes fees from the bundler, estimates with M dummy approvals and freezes every signed
- * field: each gas limit is max(ceil(125% × estimate), floor), or a reviewed higher bigint from limits.
- * limits may also set maxFeePerGas and maxPriorityFeePerGas. Throws INSUFFICIENT_FUNDS with required
- * and deposit (bigint) when the EntryPoint deposit cannot cover the estimation.
- */
-export async function prepare(ctx, transfer, limits = {}) {
+async function estimateTransfer(ctx, transfer, limits) {
   const canonical = checkTransfer(ctx, transfer)
   for (const [key, value] of Object.entries(limits)) {
     if (![...GAS_KEYS, ...FEE_KEYS].includes(key) || typeof value !== 'bigint' || value <= 0n || value > MAX_UINT120) {
       throw fail('INVALID_PROPOSAL', `Limit ${key} must be a positive bigint gas or fee field`)
     }
   }
-  const { ep, threshold, nonce } = await load(ctx)
+  const state = await load(ctx)
   await requireAssets(ctx, canonical)
   const { standard } = await bundler(ctx, 'pimlico_getUserOperationGasPrice', []) ?? {}
   if (!standard) throw fail('BUNDLER', 'Bundler did not quote UserOperation fees')
-  const maxFeePerGas = limits.maxFeePerGas ?? BigInt(standard.maxFeePerGas)
-  const maxPriorityFeePerGas = limits.maxPriorityFeePerGas ?? BigInt(standard.maxPriorityFeePerGas)
-  if (maxPriorityFeePerGas > maxFeePerGas) throw fail('INVALID_PROPOSAL', 'Priority fee exceeds the fee cap')
-  const floor = floors(threshold)
+  const fees = {
+    maxFeePerGas: limits.maxFeePerGas ?? BigInt(standard.maxFeePerGas),
+    maxPriorityFeePerGas: limits.maxPriorityFeePerGas ?? BigInt(standard.maxPriorityFeePerGas)
+  }
+  if (fees.maxPriorityFeePerGas > fees.maxFeePerGas) throw fail('INVALID_PROPOSAL', 'Priority fee exceeds the fee cap')
+  const floor = floors(state.threshold)
   const op = {
-    sender: ctx.wallet, nonce: toQuantity(nonce), callData: encodeTransfer(ctx, canonical),
+    sender: ctx.wallet, nonce: toQuantity(state.nonce), callData: encodeTransfer(ctx, canonical),
     callGasLimit: toQuantity(floor.callGasLimit), verificationGasLimit: toQuantity(floor.verificationGasLimit),
     preVerificationGas: toQuantity(floor.preVerificationGas),
-    maxFeePerGas: toQuantity(maxFeePerGas), maxPriorityFeePerGas: toQuantity(maxPriorityFeePerGas)
+    maxFeePerGas: toQuantity(fees.maxFeePerGas), maxPriorityFeePerGas: toQuantity(fees.maxPriorityFeePerGas)
   }
-  const deposit = await read(ep.balanceOf(ctx.wallet), 'the EntryPoint deposit')
+  const deposit = await read(state.ep.balanceOf(ctx.wallet), 'the EntryPoint deposit')
   if (deposit < maxCostOf(op)) {
     throw fail('INSUFFICIENT_FUNDS', `EntryPoint deposit is ${deposit} wei. Deposit at least ${maxCostOf(op)} wei ` +
       'with depositTo(wallet) before estimating.', undefined, { required: maxCostOf(op), deposit })
   }
-  const estimate = await bundler(ctx, 'eth_estimateUserOperationGas',
-    [{ ...op, signature: '0x' + 'ff'.repeat(65 * threshold) }, ENTRY_POINT])
+  const raw = await bundler(ctx, 'eth_estimateUserOperationGas',
+    [{ ...op, signature: '0x' + 'ff'.repeat(65 * state.threshold) }, ENTRY_POINT])
+  const estimate = {}
+  const recommended = {}
+  const chosen = {}
   for (const key of GAS_KEYS) {
-    const scaled = (BigInt(estimate[key]) * 125n + 99n) / 100n
-    const recommended = scaled > floor[key] ? scaled : floor[key]
-    const chosen = limits[key] ?? recommended
-    if (chosen < recommended) throw fail('ESTIMATION', `${key} ${chosen} is below the recommended ${recommended}`)
-    op[key] = toQuantity(chosen)
+    if (typeof raw?.[key] !== 'string' || !/^0x[0-9a-fA-F]+$/.test(raw[key])) {
+      throw fail('BUNDLER', `Bundler returned no ${key} estimate`)
+    }
+    estimate[key] = BigInt(raw[key])
+    const scaled = (estimate[key] * 125n + 99n) / 100n
+    recommended[key] = scaled > floor[key] ? scaled : floor[key]
+    chosen[key] = limits[key] ?? recommended[key]
+    if (chosen[key] < recommended[key]) {
+      throw fail('ESTIMATION', `${key} ${chosen[key]} is below the recommended ${recommended[key]}`)
+    }
   }
+  const total = values => GAS_KEYS.reduce((sum, key) => sum + values[key], 0n)
+  const view = {
+    estimate, recommended, limits: chosen, fees, deposit,
+    estimatedCost: total(estimate) * fees.maxFeePerGas, maxCost: total(chosen) * fees.maxFeePerGas
+  }
+  for (const key of GAS_KEYS) op[key] = toQuantity(chosen[key])
+  return { view, op, ep: state.ep }
+}
+
+/**
+ * Read-only gas and fee quote for transfer = {asset: 'ETH'|'TKN', recipient, amount: bigint}, for display and
+ * for configuring limits before anyone signs. Reads nonce key 0, quotes fees from the bundler and estimates
+ * with M dummy approvals. All values are bigint:
+ *   estimate     raw bundler estimate per gas field
+ *   recommended  per field max(ceil(125% × estimate), floor), the lowest limit prepare accepts
+ *   limits       the gas limits prepare would sign: recommended, or a reviewed higher value from limits
+ *   fees         { maxFeePerGas, maxPriorityFeePerGas }: the bundler quote, or the limits overrides
+ *   estimatedCost  sum(estimate) × maxFeePerGas, the estimate priced at the fee cap
+ *   maxCost      sum(limits) × maxFeePerGas, reserved from the EntryPoint deposit; the actual charge,
+ *                receipt.actualGasCost, is gas used × effective price and never exceeds it
+ *   deposit      current EntryPoint deposit
+ * Throws ESTIMATION for a limit below recommended, and INSUFFICIENT_FUNDS with required and deposit when the
+ * deposit cannot cover estimation at the floor limits.
+ */
+export async function quote(ctx, transfer, limits = {}) {
+  return (await estimateTransfer(ctx, transfer, limits)).view
+}
+
+/**
+ * Builds an unsigned proposal from a fresh quote (same transfer and limits rules): every signed field is
+ * frozen and the hash is the EntryPoint's. Any later change of a gas or fee field needs a new prepare and
+ * new approvals.
+ */
+export async function prepare(ctx, transfer, limits = {}) {
+  const { op, ep } = await estimateTransfer(ctx, transfer, limits)
   return {
     schemaVersion: 1, chainId: String(CHAIN_ID), entryPoint: ENTRY_POINT, userOperation: op,
     userOpHash: await authoritativeHash(ep, op), signatures: []

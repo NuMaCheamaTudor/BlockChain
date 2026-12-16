@@ -11,7 +11,7 @@ import { BrowserProvider, Contract, Interface, parseEther, parseUnits } from 'et
 import { deployStack, freshChain, manifestPath } from './deploy.mjs'
 import { artifact, assertBundler, attestEntryPoint, entryPoint, localChain, port, reference, rpc, startAlto, stop } from './local.mjs'
 import { addApproval, signApproval } from '../src/utils/SignatureUtils.js'
-import { exportProposal, importProposal, inspect, pack, prepare, receipt, submit } from '../src/utils/UserOperation.js'
+import { exportProposal, importProposal, inspect, pack, prepare, quote, receipt, submit } from '../src/utils/UserOperation.js'
 
 const flags = process.argv.slice(2)
 for (const flag of flags) assert(['--fixture', '--fresh'].includes(flag), `Unknown option ${flag}`)
@@ -65,17 +65,29 @@ try {
   const ctxB = { provider: ownerB, bundlerUrl, deployment, wallet }
   const transfer = { asset: 'ETH', recipient: recipient.address, amount }
 
-  // 2-3. Owner A prepares. The first attempt reports the deposit estimation needs.
+  // 2-3. Owner A quotes. The first attempt reports the deposit estimation needs.
   let required
-  await assert.rejects(prepare(ctxA, transfer), error => error.code === 'INSUFFICIENT_FUNDS' && (required = error.required) > 0n)
+  await assert.rejects(quote(ctxA, transfer), error => error.code === 'INSUFFICIENT_FUNDS' && (required = error.required) > 0n)
   await (await ep.depositTo(wallet, { value: required })).wait()
-  const proposal = await prepare(ctxA, transfer)
+  const offer = await quote(ctxA, transfer)
+  const gas = values => `call ${values.callGasLimit}, verification ${values.verificationGasLimit}, ` +
+    `preVerification ${values.preVerificationGas}`
+  console.log(`2. Quote: estimate ${gas(offer.estimate)}; recommended ${gas(offer.recommended)}; ` +
+    `maxFee ${offer.fees.maxFeePerGas}, tip ${offer.fees.maxPriorityFeePerGas}; estimated ${offer.estimatedCost} wei, ` +
+    `max ${offer.maxCost} wei, deposit ${offer.deposit} wei`)
+  assert(offer.estimatedCost <= offer.maxCost && offer.deposit === required)
+  // Owner A raises the call limit before anyone signs. Lower than recommended is refused.
+  const callGasLimit = offer.recommended.callGasLimit + 50000n
+  await rejectsWith(prepare(ctxA, transfer, { callGasLimit: offer.recommended.callGasLimit - 1n }), 'ESTIMATION',
+    'call limit below the recommendation')
+  const proposal = await prepare(ctxA, transfer, { callGasLimit })
   const view = await inspect(ctxA, proposal)
-  if (view.deposit < view.maxCost) await (await ep.depositTo(wallet, { value: view.maxCost - view.deposit })).wait()
-  console.log(`2-3. Proposal ${proposal.userOpHash}: limits call ${BigInt(proposal.userOperation.callGasLimit)}, ` +
-    `verification ${BigInt(proposal.userOperation.verificationGasLimit)}, preVerification ` +
-    `${BigInt(proposal.userOperation.preVerificationGas)}, maxFee ${BigInt(proposal.userOperation.maxFeePerGas)}; ` +
-    `max cost ${view.maxCost} wei, deposit ${view.deposit} -> ${await ep.balanceOf(wallet)} (estimate needed ${required})`)
+  assert.equal(BigInt(proposal.userOperation.callGasLimit), callGasLimit)
+  assert.equal(BigInt(proposal.userOperation.verificationGasLimit), offer.recommended.verificationGasLimit)
+  assert.equal(BigInt(proposal.userOperation.preVerificationGas), offer.recommended.preVerificationGas)
+  assert(view.maxCost > view.deposit, 'the raised limit should exceed the estimation deposit')
+  console.log(`3. Proposal ${proposal.userOpHash} with call limit ${callGasLimit}: max cost ${view.maxCost} wei ` +
+    `> deposit ${view.deposit} wei`)
 
   // 4-5. Owner A approves and exports the partially signed file.
   const approvalA = await signApproval(await ownerA.getSigner(a.address), proposal.userOpHash)
@@ -104,7 +116,9 @@ try {
   await rejectsWith(importProposal(ctxB, JSON.stringify(altered)), 'INVALID_SIGNATURE', 'modified operation with recomputed hash')
   assert.equal(await receipt(ctxB, '0x' + '00'.repeat(32)), null)
 
-  // 8-10. Submit through Alto, poll the receipt, verify effects on chain.
+  // 8-10. Submission is refused until the deposit covers the maximum cost, then goes through Alto.
+  await rejectsWith(submit(ctxB, complete), 'INSUFFICIENT_FUNDS', 'submission with deposit below the maximum cost')
+  await (await ep.depositTo(wallet, { value: view.maxCost - view.deposit })).wait()
   const recipientBefore = await provider.getBalance(recipient.address)
   const walletBefore = await provider.getBalance(wallet)
   const depositBefore = await ep.balanceOf(wallet)
@@ -120,6 +134,15 @@ try {
   assert.equal(walletBefore - await provider.getBalance(wallet), amount)
   assert.equal(await ep.getNonce(wallet, 0), 1n)
   assert.equal(depositBefore - await ep.balanceOf(wallet), result.actualGasCost)
+  // The charge is gas used at the effective price, min(maxFee, baseFee + tip), within the reserved maximum.
+  const block = await provider.getBlock((await provider.getTransactionReceipt(result.txHash)).blockNumber)
+  const op = complete.userOperation
+  const tipped = block.baseFeePerGas + BigInt(op.maxPriorityFeePerGas)
+  const price = tipped < BigInt(op.maxFeePerGas) ? tipped : BigInt(op.maxFeePerGas)
+  assert.equal(result.actualGasCost, result.actualGasUsed * price)
+  assert(result.actualGasCost <= view.maxCost)
+  console.log(`  gas: estimated ${offer.estimatedCost} wei, reserved ${view.maxCost} wei, charged ${result.actualGasCost} wei ` +
+    `(${result.actualGasUsed} gas × ${price} wei)`)
   console.log(`8-10. UserOperation ${hash} succeeded in ${result.txHash}: recipient +${amount} wei, nonce 0 -> 1, ` +
     `actualGasUsed ${result.actualGasUsed}, actualGasCost ${result.actualGasCost} wei`)
 
