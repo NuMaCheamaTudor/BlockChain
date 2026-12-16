@@ -73,12 +73,14 @@ curl -s -X POST -H 'content-type: application/json' \
 `npm run e2e -- --fixture` drives the stack through the client modules ([UserOperation.js](../src/utils/UserOperation.js), [SignatureUtils.js](../src/utils/SignatureUtils.js)) with two independent owner contexts exchanging a proposal file. To use the proxy, run it with `BUNDLER_URL=http://127.0.0.1:5173/bundler`. It does the following:
 
 1. Creates a wallet through the deployed factory, owned by accounts 1–3, with account 4 as creator.
-2. Funds the wallet with ETH and deposits the amount that `prepare` reports.
-3. Owner 1 prepares the proposal, approves it and exports it.
+2. Funds the wallet with ETH, deposits the amount that `quote` reports, and prints the raw estimate, the recommended limits, the fees and the estimated and maximum costs.
+3. Owner 1 raises the call limit before signing, sees a lower override refused, prepares the proposal, approves it and exports it.
 4. Shows that a duplicate approval, a non-owner approval and a below-threshold submission are rejected.
-5. Owner 2 imports the file in a separate context, approves it and submits it through Alto.
-6. Polls the receipt and checks the balances, the nonce and the deposit.
+5. Owner 2 imports the file in a separate context, approves it, is refused while the deposit is below the maximum cost, tops it up and submits through Alto.
+6. Polls the receipt and checks the balances, the nonce, the deposit, and that the charge equals gas used × min(maxFee, baseFee + tip), within the maximum.
 7. Shows that an altered operation with a recomputed hash is rejected, and that the executed file is stale.
+
+The same flow runs in a browser page through `npm run dev` with [test/browser/flow.js](../test/browser/flow.js); the manual MetaMask procedure is in [M3 integration §8](handoffs/M3_WEB3_INTEGRATION.md#8-manual-metamask-check-pending-needs-a-person).
 
 Raw-signature rejections below the module layer stay covered by the Phase 0 spike in `npm run check`: AA24 at Alto and at the EntryPoint, and AA25 at the EntryPoint.
 
