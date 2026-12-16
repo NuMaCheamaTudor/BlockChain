@@ -70,18 +70,17 @@ curl -s -X POST -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"eth_supportedEntryPoints","params":[]}' http://127.0.0.1:4337
 ```
 
-`npm run e2e -- --fixture` drives the stack through the client modules ([UserOperation.js](../src/utils/UserOperation.js), [SignatureUtils.js](../src/utils/SignatureUtils.js)) with two independent owner contexts exchanging a proposal file. To use the proxy, run it with `BUNDLER_URL=http://127.0.0.1:5173/bundler`. In Phase 1.2 it was a standalone proof that did the following:
+`npm run e2e -- --fixture` drives the stack through the client modules ([UserOperation.js](../src/utils/UserOperation.js), [SignatureUtils.js](../src/utils/SignatureUtils.js)) with two independent owner contexts exchanging a proposal file. To use the proxy, run it with `BUNDLER_URL=http://127.0.0.1:5173/bundler`. It does the following:
 
 1. Creates a wallet through the deployed factory, owned by accounts 1–3, with account 4 as creator.
-2. Funds the wallet with ETH.
-3. Shows that the bundler refuses to estimate before an EntryPoint deposit (AA21).
-4. Deposits the maximum cost and estimates.
-5. Applies the v1 headroom rule.
-6. Has owners 1 and 2 sign with `personal_sign`.
-7. Shows that one approval is rejected (AA24).
-8. Sends both approvals with `eth_sendUserOperation` and polls `eth_getUserOperationReceipt`.
-9. Checks the receipt, the events, the 0.01 ETH reaching account 5, the nonce and the deposit.
-10. Shows that a funded replay is rejected (AA25).
+2. Funds the wallet with ETH and deposits the amount that `prepare` reports.
+3. Owner 1 prepares the proposal, approves it and exports it.
+4. Shows that a duplicate approval, a non-owner approval and a below-threshold submission are rejected.
+5. Owner 2 imports the file in a separate context, approves it and submits it through Alto.
+6. Polls the receipt and checks the balances, the nonce and the deposit.
+7. Shows that an altered operation with a recomputed hash is rejected, and that the executed file is stale.
+
+The bundler-level AA24 and AA25 rejections stay covered by the Phase 0 spike in `npm run check`.
 
 Each infrastructure gap gets a specific error naming the command that fixes it: no chain, no EntryPoint, a missing or stale manifest, no bundler, or a port already in use.
 
