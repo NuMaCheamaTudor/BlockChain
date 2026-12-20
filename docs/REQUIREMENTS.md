@@ -33,6 +33,34 @@ The rubric lists one default point, six regular points and up to three complexit
 | WEBO-02 | Gas estimation and cost limit | Alto quote, editable gas and fee limits, maximum prefund and actual on-chain charge. The browser edited call gas before signing. T14. |
 | WEBO-03 | Transaction states and exceptions | Browser rejection handling, bundler submission, receipt polling, revert reason and successful bundle with inner failure. T16–T17. |
 
+## Coverage by evidence type
+
+Every column below is produced by an automated suite that runs in GitHub Actions on each pull request and push to main. **Real MetaMask** means the actual MetaMask 13.61.1 extension in two isolated Chromium profiles, with no injected or mocked provider. **On-chain** means the run checked the result against Anvil state or receipts, beyond what the UI displayed. **Manual** means a person operating the app. The persistent demo (`npm run demo:prepare`) is ready for that pass, but no manual pass is claimed here.
+
+| ID | Contract tests (Forge/JS) | Protocol E2E (Anvil + Alto) | Browser, injected test provider | Real MetaMask | On-chain check | Manual |
+|---|---|---|---|---|---|---|
+| 12 Multi-user token movement | ✓ | ✓ | ✓ | ✓ ETH and TKN, roles reversed | ✓ | Ready |
+| SC-01 Mapping and address types | ✓ | ✓ discovery | ✓ discovery | ✓ discovery in owner B | ✓ | — |
+| SC-02 Events | ✓ | ✓ | ✓ activity and observer | ✓ activity screenshot 09 | ✓ UserOperationEvent | Ready |
+| SC-03 Modifiers | ✓ onlyEntryPoint | — | — | — | — | — |
+| SC-04 Function types | ✓ | — | — | — | — | — |
+| SC-05 ETH transfer | ✓ | ✓ | ✓ | ✓ 0.01 ETH delivered | ✓ recipient and wallet balances | Ready |
+| SC-06 Inter-contract calls | ✓ | ✓ | ✓ | ✓ factory → account → EntryPoint → token | ✓ | Ready |
+| SC-07 Local deployment | — | ✓ attested deploy per run | ✓ | ✓ | ✓ code, domain, manifest | — |
+| WEB-01 Provider, address, balance | — | — | ✓ | ✓ connect, add network, switch accounts | — | Ready |
+| WEB-02 Transfers via Web3 library | — | ✓ | ✓ | ✓ creation, three funding transactions, two UserOps | ✓ | Ready |
+| SCO-01 Libraries | ✓ | — | — | — | — | — |
+| SCO-02 Tests | ✓ | ✓ | ✓ | ✓ | — | — |
+| SCO-03 OOP and patterns | ✓ | — | — | — | — | — |
+| SCO-04 ERC-20 and ERC-4337 | ✓ | ✓ | ✓ | ✓ | ✓ | Ready |
+| SCO-05 Oracle | ✓ fresh, stale, invalid | — | ✓ $100.00, stale, restored | ✓ $100.00 shown | — | Ready |
+| SCO-06 IPFS | ✓ Kubo check (`--ipfs`) | — | ✓ archive and retrieve across contexts | ✓ archive in A, retrieve in B | CID recomputed in browser | Ready |
+| WEBO-01 Observer | — | — | ✓ external deposit | ✓ A sees B's execution | — | Ready |
+| WEBO-02 Gas estimation and limit | ✓ | ✓ | ✓ edited limit | ✓ quote and edited call gas | ✓ charge against deposit | Ready |
+| WEBO-03 States and exceptions | ✓ | ✓ AA24/AA25 | ✓ rejection, inner failure, stale | ✓ rejected transaction, rejected signature, wrong-network recovery | ✓ nothing mined on rejection | Ready |
+
+The Sepolia Chainlink read is a separate read-only Forge simulation. It is recorded in the release report and is not part of CI. The real MetaMask screenshots and their transaction hashes are in [docs/evidence/metamask-e2e](evidence/metamask-e2e/).
+
 ## Course and test traceability
 
 Labs 1–2 informed provider and account handling. Labs 3–4 informed Solidity function and event coverage, gas and Foundry assertions. Labs 5–6 informed ERC-20 and checked ETH transfer behavior. Lab 7 informed the React provider and listener lifecycle. Lab 8 informed factory creation and access checks. Lab 9 informed oracle integration and stale-round handling. Lab 10 informed Slither triage and defensive property testing.

@@ -47,6 +47,22 @@ cast call <factory> "getAccountsByOwner(address)(address[])" <o1>
 cast call <account> "getOwners()(address[])"
 ```
 
+## One-command stack and persistent demo
+
+`npm run stack` runs the steps above in one process. It starts Anvil, then reuses the manifest if every listed contract still has code, or otherwise deploys and verifies as described. It then starts Alto, Kubo if available, and Vite on `APP_PORT` (default 5173). It refuses ports that are already in use and stops everything on Ctrl-C. Options: `--state DIR` keeps the Anvil state (`DIR/anvil-state.json`, written every 10 s) and the Kubo repository (`DIR/ipfs`) between runs. `--keep-oracle-fresh` re-posts the simulated $2,000 round before the one-hour freshness limit. `--no-ipfs` skips Kubo.
+
+`npm run demo:start` runs the stack in the background with `--state .work/demo --keep-oracle-fresh` and logs to `.work/demo/stack.log`. Its settings, process IDs, wallet and pending proposal are in `.work/demo/demo.json`.
+
+|Port (loopback)|Service|
+|---|---|
+|8545|Anvil, chain 31337|
+|4337|Alto bundler|
+|5001|Kubo API (offline mode)|
+|5173 or `APP_PORT`|Vite app, with `/bundler` proxied to Alto and the receipt archive route|
+|9301, 9302|DevTools ports of the owner A and owner B demo windows, used by `demo:prepare`, `demo:unlock` and `demo:status`|
+
+The demo profiles are in `.work/demo/profiles` and use public test mnemonics. They are git-ignored and must never hold real keys. To start the demo from scratch, run `npm run demo:stop` and close both windows. Then delete `.work/demo` and run `npm run demo:start` and `npm run demo:prepare` again. Downloaded proposal files from the old chain become invalid.
+
 ## Bundler
 
 `npm run bundler` first attests the EntryPoint on the chain and refuses to start if port 4337 is in use. It then:
