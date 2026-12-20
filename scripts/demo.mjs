@@ -47,6 +47,8 @@ async function start() {
     return status()
   }
   const log = join(root, 'stack.log')
+  // The log is appended across runs, so only output from this start counts.
+  const offset = existsSync(log) ? readFileSync(log).length : 0
   const out = openSync(log, 'a')
   const child = spawn(process.execPath, ['scripts/stack.mjs', '--state', root, '--app-port', String(config.appPort), '--keep-oracle-fresh'], {
     detached: true, stdio: ['ignore', out, out], env: process.env,
@@ -56,7 +58,7 @@ async function start() {
   save()
   console.log(`Starting stack (pid ${child.pid}); log ${log}`)
   for (let i = 0; i < 180; i++) {
-    if (readFileSync(log, 'utf8').includes(`Stack ready: ${appUrl}`)) return status()
+    if (readFileSync(log).subarray(offset).toString().includes(`Stack ready: ${appUrl}`)) return status()
     assert(alive(child.pid), `Stack exited during startup. See ${log}`)
     await sleep(1000)
   }

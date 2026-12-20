@@ -144,5 +144,7 @@ const appUrl = `http://127.0.0.1:${appPort}/`
 assert.equal((await fetch(appUrl)).status, 200)
 assert.equal(await rpc(`${appUrl}bundler`, 'eth_chainId'), '0x7a69')
 ok('app', `${appUrl} (bundler proxy verified)`)
-provider.destroy()
+// The oracle refresher keeps using the provider; otherwise it is no longer needed.
+if (keepOracleFresh) cleanups.push(() => provider.destroy())
+else provider.destroy()
 console.log(`Stack ready: ${appUrl}`)
