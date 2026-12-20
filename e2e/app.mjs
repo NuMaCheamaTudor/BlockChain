@@ -32,7 +32,7 @@ export const connectedAs = (page, address) => page.locator(`[title="Connected EO
 
 export async function selectWallet(page, wallet) {
   await page.locator('.sidebar .switcher-pill').click()
-  await page.locator('.sidebar .switcher-menu button').filter({ hasText: wallet.slice(0, 6) }).click()
+  await page.locator('.sidebar .switcher-menu button').filter({ hasText: wallet.slice(0, 6) }).click({ timeout: 5_000 })
   await expect(page.locator(`.sidebar [title="Active wallet: ${wallet}"]`)).toBeVisible()
 }
 

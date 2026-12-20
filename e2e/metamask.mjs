@@ -40,6 +40,12 @@ export async function ensureExtension(root = resolve('.work/metamask')) {
   return dir
 }
 
+/** The ID Chromium assigns to an unpacked extension: SHA-256 of its absolute path, hex digits mapped to a–p. */
+export function extensionId(path) {
+  return [...createHash('sha256').update(resolve(path)).digest('hex').slice(0, 32)]
+    .map(c => String.fromCharCode(97 + parseInt(c, 16))).join('')
+}
+
 /**
  * Chromium flags for a wallet profile. offline (default) blocks every host except loopback, so MetaMask only
  * reaches Anvil and the local app and never contacts remote services.
@@ -59,6 +65,7 @@ export class MetaMask {
     this.id = extensionId
     this.home = null
     this.notification = null
+
   }
 
   static async launch(userDataDir, { headless = true, offline = true, viewport = { width: 1440, height: 900 } } = {}) {
@@ -71,9 +78,11 @@ export class MetaMask {
   }
 
   static async attach(context) {
-    const worker = context.serviceWorkers().find(w => w.url().startsWith('chrome-extension://'))
-      ?? await context.waitForEvent('serviceworker', { timeout: 30_000 })
-    const mm = new MetaMask(context, new URL(worker.url()).host)
+    // Chromium derives an unpacked extension's ID from its path, so other built-in workers are ignored.
+    const id = extensionId(await ensureExtension())
+    const ours = w => new URL(w.url()).host === id
+    if (!context.serviceWorkers().some(ours)) await context.waitForEvent('serviceworker', { predicate: ours, timeout: 30_000 })
+    const mm = new MetaMask(context, id)
     mm.home = context.pages().find(p => p.url().startsWith(mm.url(''))) ?? await context.newPage()
     if (!mm.home.url().startsWith(mm.url(''))) await mm.home.goto(mm.url('home.html'))
     return mm
@@ -81,9 +90,15 @@ export class MetaMask {
 
   url(path) { return `chrome-extension://${this.id}/${path}` }
 
+  /** Brings an extension page to the front: a headed window stops rendering background tabs. */
+  async front(page) {
+    await page.bringToFront()
+    return page
+  }
+
   /** Imports a mnemonic, sets the password and finishes onboarding with usage data off. */
   async onboard({ mnemonic, password = TEST_PASSWORD }) {
-    const p = this.home
+    const p = await this.front(this.home)
     await p.getByRole('button', { name: 'I have an existing wallet' }).click()
     await p.getByRole('button', { name: 'Import using Secret Recovery Phrase' }).click()
     await p.getByRole('textbox').first().pressSequentially(mnemonic, { delay: 5 })
@@ -112,7 +127,7 @@ export class MetaMask {
   }
 
   async unlock(password = TEST_PASSWORD) {
-    const p = this.home
+    const p = await this.front(this.home)
     await p.goto(this.url('home.html'))
     const field = p.getByRole('textbox', { name: 'Password' })
     const account = p.getByRole('button', { name: /^Account \d+$/ })
@@ -134,7 +149,7 @@ export class MetaMask {
 
   /** Creates the next HD account (Account N) from the home account menu. */
   async addAccount() {
-    const p = this.home
+    const p = await this.front(this.home)
     await p.goto(this.url('home.html#/account-list'))
     const before = await p.getByText(/^Account \d+$/).count()
     await p.getByText('Add account', { exact: true }).click()
@@ -144,7 +159,7 @@ export class MetaMask {
 
   /** Selects an account in MetaMask. Connected sites receive accountsChanged. */
   async switchAccount(name) {
-    const p = this.home
+    const p = await this.front(this.home)
     await p.goto(this.url('home.html#/account-list'))
     await p.getByText(name, { exact: true }).click()
     await expect(p.getByRole('button', { name, exact: true })).toBeVisible()
@@ -153,7 +168,7 @@ export class MetaMask {
   /** The approval page for the oldest pending request. Opening notification.html is how headless runs see popups. */
   async pending(timeout = 20_000) {
     if (!this.notification || this.notification.isClosed()) this.notification = await this.context.newPage()
-    const p = this.notification
+    const p = await this.front(this.notification)
     await p.setViewportSize({ width: 440, height: 760 })
     const deadline = Date.now() + timeout
     for (;;) {
