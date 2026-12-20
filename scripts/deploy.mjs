@@ -1,10 +1,9 @@
 // Local deployment: Forge broadcast, attestation of the mined state, then the v1 address manifest.
 //   node scripts/deploy.mjs            product WalletFactory on RPC_URL, writes src/contracts/addresses.json
-//   node scripts/deploy.mjs --fixture  test-only factory over the Phase 0 probe, writes .work/fixture/addresses.json
 //   add --fresh                        own ephemeral Anvil on a free loopback port, discarded at exit, no manifest
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { Contract, getAddress } from 'ethers'
 import { binary } from './foundry.mjs'
@@ -12,7 +11,7 @@ import { artifact, attestEntryPoint, entryPoint, localChain, port, rpc, start, s
 
 const SUPPLY = 1_000_000n * 10n ** 18n
 const SEED = 10_000n * 10n ** 18n
-export const manifestPath = fixture => fixture ? '.work/fixture/addresses.json' : 'src/contracts/addresses.json'
+export const manifestPath = 'src/contracts/addresses.json'
 
 /** Starts a disposable Anvil on a free loopback port. It stops when the process exits. */
 export async function freshChain() {
@@ -23,25 +22,19 @@ export async function freshChain() {
 }
 
 /** Deploys and attests EntryPoint, factory and DemoToken on url. Returns the v1 manifest object. */
-export async function deployStack(url, { fixture }) {
-  const factoryName = fixture ? 'Phase0WalletFactory' : 'WalletFactory'
+export async function deployStack(url) {
   const provider = await localChain(url)
   try {
     const forge = (args, env = {}) =>
       execFileSync(binary('forge'), [...args, '--root', 'contracts'], { stdio: 'inherit', env: { ...process.env, ...env } })
     forge(['build'])
-    if (!existsSync(`contracts/out/${factoryName}.sol/${factoryName}.json`)) {
-      throw Error(`${factoryName} is not built. The product factory binds M1's MultiSigAccount, ` +
-        'which is not merged yet. Use --fixture for the test-only Phase 0 factory.')
-    }
-
     // Account 0 deploys and keeps the token remainder. Accounts 1-3 are the demo owners.
     const [deployer, ...others] = (await rpc(url, 'eth_accounts')).map(getAddress)
     const seeds = others.slice(0, 3)
     assert(deployer && seeds.length === 3, 'Expected unlocked Anvil development accounts')
     forge(['script', 'contracts/script/Deploy.s.sol:Deploy', '--rpc-url', url, '--broadcast', '--slow',
       '--unlocked', '--sender', deployer], {
-      FACTORY_ARTIFACT: `${factoryName}.sol:${factoryName}`, SEED_ACCOUNTS: seeds.join(',')
+      SEED_ACCOUNTS: seeds.join(',')
     })
 
     // Trust only mined receipts and live reads, not the simulation.
@@ -69,7 +62,7 @@ export async function deployStack(url, { fixture }) {
     assert.equal(await token.balanceOf(deployer), SUPPLY - SEED * BigInt(seeds.length))
 
     const addresses = { chainId: '31337', ...deployed, fromBlock: String(fromBlock) }
-    console.log(`Attested ${factoryName} deployment on ${url}`, addresses)
+    console.log(`Attested WalletFactory deployment on ${url}`, addresses)
     return addresses
   } finally {
     provider.destroy()
@@ -78,18 +71,19 @@ export async function deployStack(url, { fixture }) {
 
 if (/deploy\.mjs$/.test(process.argv[1])) {
   const flags = process.argv.slice(2)
-  for (const flag of flags) assert(['--fixture', '--fresh'].includes(flag), `Unknown option ${flag}`)
-  const fixture = flags.includes('--fixture')
+  for (const flag of flags) assert(flag === '--fresh', `Unknown option ${flag}`)
   const fresh = flags.includes('--fresh')
   const url = fresh ? await freshChain() : process.env.RPC_URL ?? 'http://127.0.0.1:8545'
-  const addresses = await deployStack(url, { fixture })
-  if (!fresh) {
-    const manifest = manifestPath(fixture)
-    mkdirSync('.work', { recursive: true })
-    mkdirSync(dirname(manifest), { recursive: true })
-    writeFileSync('.work/addresses.json.tmp', JSON.stringify(addresses, null, 2) + '\n')
-    renameSync('.work/addresses.json.tmp', manifest)
-    console.log('Wrote', manifest)
+  try {
+    const addresses = await deployStack(url)
+    if (!fresh) {
+      mkdirSync(dirname(manifestPath), { recursive: true })
+      const tmp = `${manifestPath}.${process.pid}.tmp`
+      writeFileSync(tmp, JSON.stringify(addresses, null, 2) + '\n')
+      renameSync(tmp, manifestPath)
+      console.log('Wrote', manifestPath)
+    }
+  } finally {
+    stop()
   }
-  stop()
 }

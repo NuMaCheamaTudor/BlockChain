@@ -420,8 +420,26 @@ export async function submit(ctx, proposal) {
       undefined, { required: maxCost, deposit })
   }
   await requireAssets(ctx, transfer)
-  const hash = await bundler(ctx, 'eth_sendUserOperation', [{ ...checked.userOperation, signature }, ENTRY_POINT])
-  if (hash !== checked.userOpHash) throw fail('BUNDLER', `Bundler returned hash ${hash}, expected ${checked.userOpHash}`)
+  const args = [{ ...checked.userOperation, signature }, ENTRY_POINT]
+  const estimate = await bundler(ctx, 'eth_estimateUserOperationGas', args)
+  for (const key of GAS_KEYS) {
+    if (typeof estimate?.[key] !== 'string' || !/^0x[0-9a-fA-F]+$/.test(estimate[key])) {
+      throw fail('BUNDLER', `Bundler returned no signed ${key} estimate`)
+    }
+    if (BigInt(estimate[key]) > BigInt(checked.userOperation[key])) {
+      throw fail('ESTIMATION', `Signed ${key} is below the latest estimate. Prepare a new proposal and collect approvals again.`)
+    }
+  }
+  let hash
+  try {
+    hash = await bundler(ctx, 'eth_sendUserOperation', args)
+  } catch (error) {
+    if (error.code !== 'BUNDLER' || error.cause?.code !== undefined) throw error
+    throw fail('SUBMISSION_UNKNOWN', 'Alto did not confirm submission. Check the known UserOperation hash.', error)
+  }
+  if (hash !== checked.userOpHash) {
+    throw fail('SUBMISSION_UNKNOWN', `Bundler returned hash ${hash}, expected ${checked.userOpHash}`)
+  }
   return hash
 }
 
@@ -430,7 +448,7 @@ export async function submit(ctx, proposal) {
  * own logs: EntryPoint UserOperationEvent, the wallet's Executed and, for DemoToken, its Transfer.
  * @returns {Promise<null | {status: 'success'|'failed', hash, txHash, actualGasCost: bigint, actualGasUsed: bigint, reason: string|null}>}
  */
-export async function receipt(ctx, hash) {
+export async function receipt(ctx, hash, nonce) {
   if (typeof hash !== 'string' || !BYTES32.test(hash)) throw fail('INVALID_PROPOSAL', 'hash must be 32 lowercase hex bytes')
   const result = await bundler(ctx, 'eth_getUserOperationReceipt', [hash])
   if (result === null || result === undefined) return null
@@ -449,6 +467,9 @@ export async function receipt(ctx, hash) {
   if (index < 0) throw fail('BUNDLER', 'The transaction has no UserOperationEvent for this hash')
   const { args } = parsed[index].event
   if (args.sender !== ctx.wallet) throw fail('DOMAIN', `Operation belongs to ${args.sender}, not the selected wallet`)
+  if (nonce !== undefined && args.nonce !== BigInt(nonce)) {
+    throw fail('DOMAIN', 'Mined UserOperation nonce differs from the submitted proposal')
+  }
   // This operation's logs lie after the previous operation boundary and before its own event.
   let start = index
   while (start > 0 && !['UserOperationEvent', 'BeforeExecution'].includes(parsed[start - 1].event?.name)) start--

@@ -2,8 +2,8 @@
 // exchange a proposal file, then the second submits through the real Alto bundler.
 // Signers are ethers BrowserProviders over an EIP-1193 bridge to Anvil's unlocked test accounts: the
 // same personal_sign path MetaMask serves, but not MetaMask itself.
-//   node scripts/e2e.mjs --fixture          against npm run chain, npm run deploy -- --fixture, npm run bundler
-//   node scripts/e2e.mjs --fresh --fixture  disposable chain and bundler on free loopback ports (npm run check)
+//   node scripts/e2e.mjs          against npm run chain, npm run deploy, npm run bundler
+//   node scripts/e2e.mjs --fresh  disposable chain and bundler on free loopback ports (npm run check)
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -14,23 +14,21 @@ import { addApproval, signApproval } from '../src/utils/SignatureUtils.js'
 import { exportProposal, importProposal, inspect, pack, prepare, quote, receipt, submit } from '../src/utils/UserOperation.js'
 
 const flags = process.argv.slice(2)
-for (const flag of flags) assert(['--fixture', '--fresh'].includes(flag), `Unknown option ${flag}`)
-const fixture = flags.includes('--fixture')
+for (const flag of flags) assert(flag === '--fresh', `Unknown option ${flag}`)
 const fresh = flags.includes('--fresh')
 
 let url, bundlerUrl, deployment
 if (fresh) {
   url = await freshChain()
-  deployment = await deployStack(url, { fixture })
+  deployment = await deployStack(url)
   const chain = await localChain(url)
   ;({ bundler: bundlerUrl } = await startAlto({ url, admin: (await chain.listAccounts())[0], port: await port() }))
   chain.destroy()
 } else {
   url = process.env.RPC_URL ?? 'http://127.0.0.1:8545'
   bundlerUrl = process.env.BUNDLER_URL ?? 'http://127.0.0.1:4337'
-  const path = manifestPath(fixture)
-  if (!existsSync(path)) throw Error(`No manifest at ${path}. Run npm run deploy${fixture ? ' -- --fixture' : ''}.`)
-  deployment = artifact(path)
+  if (!existsSync(manifestPath)) throw Error(`No manifest at ${manifestPath}. Run npm run deploy.`)
+  deployment = artifact(manifestPath)
 }
 
 const provider = await localChain(url)
@@ -41,6 +39,14 @@ const rejectsWith = async (promise, code, label) => {
   console.log(`  rejected ${label}: ${code}`)
 }
 const throwsWith = (fn, code, label) => rejectsWith(Promise.resolve().then(fn), code, label)
+async function waitForReceipt(ctx, hash) {
+  for (let i = 0; i < 80; ++i) {
+    const result = await receipt(ctx, hash)
+    if (result !== null) return result
+    await sleep(250)
+  }
+  assert.fail(`No receipt for ${hash} within 20 seconds`)
+}
 try {
   await attestEntryPoint(provider)
   await assertBundler(bundlerUrl)
@@ -123,12 +129,7 @@ try {
   const walletBefore = await provider.getBalance(wallet)
   const depositBefore = await ep.balanceOf(wallet)
   const hash = await submit(ctxB, await importProposal(ctxB, completeText))
-  let result = null
-  for (let i = 0; i < 80 && result === null; ++i) {
-    await sleep(250)
-    result = await receipt(ctxB, hash)
-  }
-  assert(result, 'No receipt within 20 seconds')
+  const result = await waitForReceipt(ctxB, hash)
   assert.equal(result.status, 'success', result.reason)
   assert.equal(await provider.getBalance(recipient.address) - recipientBefore, amount)
   assert.equal(walletBefore - await provider.getBalance(wallet), amount)
@@ -150,16 +151,32 @@ try {
   await rejectsWith(importProposal(ctxA, completeText), 'STALE_NONCE', 'import of the executed proposal')
   await rejectsWith(submit(ctxA, complete), 'STALE_NONCE', 'resubmission of the executed proposal')
 
-  // DemoToken encoding reaches the account. The Phase 0 probe is ETH-only and must refuse it.
-  if (fixture) {
-    const tokenABI = artifact('src/contracts/abi/IDemoToken.json')
-    const token = new Contract(deployment.demoToken, tokenABI, await ownerA.getSigner(a.address))
-    await (await token.transfer(wallet, parseUnits('5', 18))).wait()
-    await (await ep.depositTo(wallet, { value: parseEther('0.001') })).wait()
-    await assert.rejects(prepare(ctxA, { asset: 'TKN', recipient: recipient.address, amount: parseUnits('1', 18) }),
-      error => error.code === 'ESTIMATION' && /InvalidCall/.test(error.message) || assert.fail(error.message))
-    console.log('  fixture refused the TKN call shape during estimation: ESTIMATION InvalidCall() (ETH-only probe)')
-  }
+  const tokenABI = artifact('src/contracts/abi/IDemoToken.json')
+  const token = new Contract(deployment.demoToken, tokenABI, await ownerA.getSigner(a.address))
+  const tokenFunding = parseUnits('5', 18)
+  await (await token.transfer(wallet, tokenFunding)).wait()
+  await (await ep.depositTo(wallet, { value: parseEther('0.01') })).wait()
+  const tokenTransfer = { asset: 'TKN', recipient: recipient.address, amount: parseUnits('1', 18) }
+  const tokenDraft = await prepare(ctxA, tokenTransfer)
+  const tokenPartial = addApproval(tokenDraft, await signApproval(await ownerA.getSigner(a.address), tokenDraft.userOpHash),
+    view.owners, view.threshold)
+  await rejectsWith(submit(ctxA, tokenPartial), 'INSUFFICIENT_SIGNATURES', 'TKN submission below threshold')
+  const tokenImported = await importProposal(ctxB, exportProposal(tokenPartial))
+  assert.deepEqual((await inspect(ctxB, tokenImported)).transfer, tokenTransfer)
+  const tokenComplete = addApproval(tokenImported, await signApproval(await ownerB.getSigner(b.address), tokenImported.userOpHash),
+    view.owners, view.threshold)
+  const recipientTokensBefore = await token.balanceOf(recipient.address)
+  const tokenDepositBefore = await ep.balanceOf(wallet)
+  const tokenHash = await submit(ctxB, tokenComplete)
+  const tokenResult = await waitForReceipt(ctxB, tokenHash)
+  assert.equal(tokenResult.status, 'success', tokenResult.reason)
+  assert.equal(await token.balanceOf(recipient.address) - recipientTokensBefore, tokenTransfer.amount)
+  assert.equal(await token.balanceOf(wallet), tokenFunding - tokenTransfer.amount)
+  assert.equal(await ep.getNonce(wallet, 0), 2n)
+  assert.equal(tokenDepositBefore - await ep.balanceOf(wallet), tokenResult.actualGasCost)
+  await rejectsWith(submit(ctxB, tokenComplete), 'STALE_NONCE', 'resubmission of the executed TKN proposal')
+  console.log(`11. TKN UserOperation ${tokenHash} succeeded in ${tokenResult.txHash}: recipient +${tokenTransfer.amount} base units, ` +
+    `nonce 1 -> 2, actualGasUsed ${tokenResult.actualGasUsed}, actualGasCost ${tokenResult.actualGasCost} wei`)
 } finally {
   provider.destroy()
   stop()

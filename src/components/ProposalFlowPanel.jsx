@@ -9,14 +9,14 @@ import {
   shortAddr,
   shortHash,
 } from '../utils/EthersUtils.js'
-import { m2, m2Available, m2HasQuote, m2StatusMessage } from '../utils/M2Adapter.js'
+import * as operations from '../utils/UserOperation.js'
+import { addApproval, signApproval } from '../utils/SignatureUtils.js'
 import {
   loadLocalProposal,
   loadPendingOp,
   saveLocalProposal,
   savePendingOp,
 } from '../utils/storage.js'
-import { getMockProposalScenario } from '../utils/mockData.js'
 import { IconFlame, IconProposal, IconShield } from './Icons.jsx'
 
 const POLL_INTERVAL_MS = 1000
@@ -50,13 +50,10 @@ export default function ProposalFlowPanel({
   session,
   selectedWallet,
   walletBalances,
-  isFixture,
   fingerprint,
   tokenSymbol = 'TKN',
   tokenDecimals = 18,
   onAfterStateChange,
-  mockMode = false,
-  mockScenario = 'ready',
 }) {
   const [asset, setAsset] = useState('ETH')
   const [recipient, setRecipient] = useState('')
@@ -84,64 +81,9 @@ export default function ProposalFlowPanel({
   const [showPasteImport, setShowPasteImport] = useState(false)
 
   const pollRunRef = useRef(0)
-  const wasMockRef = useRef(false)
-  const contextKey = `${fingerprint || ''}|${ctx?.wallet || ''}`
-  const prevContextKeyRef = useRef(contextKey)
-
-  const canUseLive = Boolean(!mockMode && m2Available && ctx?.provider && ctx?.deployment && ctx?.wallet && session)
-
-  // Hydrate or clear UI mockup scenario without touching real localStorage drafts
-  useEffect(() => {
-    if (mockMode) {
-      wasMockRef.current = true
-      const sc = getMockProposalScenario(mockScenario)
-      setAsset(sc.view.transfer.asset)
-      setRecipient(sc.view.transfer.recipient)
-      setAmountInput(sc.view.transfer.asset === 'ETH' ? '0.25' : '250')
-      setQuoteOffer(sc.quoteOffer)
-      setCallGasInput(sc.quoteOffer.limits.callGasLimit.toString())
-      setVerifGasInput(sc.quoteOffer.limits.verificationGasLimit.toString())
-      setPreVerifGasInput(sc.quoteOffer.limits.preVerificationGas.toString())
-      setMaxFeeInput(sc.quoteOffer.fees.maxFeePerGas.toString())
-      setPriorityFeeInput(sc.quoteOffer.fees.maxPriorityFeePerGas.toString())
-      setProposal(sc.proposal)
-      setView(sc.view)
-      setPhase(sc.phase)
-      setReceiptResult(sc.receiptResult)
-      setPendingOp(null)
-      setErrorInfo(null)
-      setInfoBanner({
-        tone: mockScenario === 'failed' ? 'danger' : mockScenario === 'success' ? 'blue' : 'pink',
-        title: `Mockup Preview: ${mockScenario.toUpperCase()}`,
-        text: 'Showing sample off-chain proposal, gas chart and approvals. Click "Exit Mockup" in the bottom-right corner to return.',
-      })
-      return
-    }
-
-    if (wasMockRef.current) {
-      wasMockRef.current = false
-      setAsset('ETH')
-      setRecipient('')
-      setAmountInput('0.01')
-      setQuoteOffer(null)
-      setCallGasInput('')
-      setVerifGasInput('')
-      setPreVerifGasInput('')
-      setMaxFeeInput('')
-      setPriorityFeeInput('')
-      setProposal(null)
-      setView(null)
-      setPhase('idle')
-      setReceiptResult(null)
-      setPendingOp(null)
-      setErrorInfo(null)
-      setInfoBanner(null)
-    }
-  }, [mockMode, mockScenario])
+  const canUseLive = Boolean(ctx?.provider && ctx?.deployment && ctx?.wallet && session)
 
   useEffect(() => {
-    if (prevContextKeyRef.current === contextKey) return
-    prevContextKeyRef.current = contextKey
     pollRunRef.current += 1
 
     setQuoteOffer(null)
@@ -174,9 +116,9 @@ export default function ProposalFlowPanel({
     }
 
     const savedDraft = loadLocalProposal(fingerprint, ctx.wallet)
-    if (savedDraft && m2Available && ctx?.provider && ctx?.deployment) {
+    if (savedDraft && ctx?.provider && ctx?.deployment) {
       let cancelled = false
-      m2.inspect(ctx, savedDraft)
+      operations.inspect(ctx, savedDraft)
         .then((inspected) => {
           if (cancelled) return
           setProposal(savedDraft)
@@ -190,7 +132,7 @@ export default function ProposalFlowPanel({
         cancelled = true
       }
     }
-  }, [contextKey, fingerprint, ctx])
+  }, [fingerprint, ctx])
 
   useEffect(() => {
     return () => {
@@ -278,10 +220,7 @@ export default function ProposalFlowPanel({
       const transfer = buildTransfer()
       const overrides = useEditedLimits ? buildLimitsOverrides(quoteOffer) : {}
       setQuoting(true)
-      if (!m2HasQuote) {
-        throw Object.assign(new Error('M2 UserOperation.quote is not exported.'), { code: 'ESTIMATION' })
-      }
-      const offer = await m2.quote(ctx, transfer, overrides)
+      const offer = await operations.quote(ctx, transfer, overrides)
       setQuoteOffer(offer)
       setCallGasInput(offer.limits.callGasLimit.toString())
       setVerifGasInput(offer.limits.verificationGasLimit.toString())
@@ -300,7 +239,7 @@ export default function ProposalFlowPanel({
     setInfoBanner(null)
     try {
       const depositNow = currentDepositWei ?? walletBalances?.deposit ?? 0n
-      const shortfall = requiredWei > depositNow ? requiredWei - depositNow : requiredWei
+      const shortfall = requiredWei - depositNow
       if (shortfall <= 0n) return
       setBusyAction('topup')
       setPhase('waiting_metamask')
@@ -312,8 +251,8 @@ export default function ProposalFlowPanel({
         text: `Deposited ${formatTokenAmount(shortfall, 18)} ETH in block #${mined.blockNumber}.`,
       })
       await onAfterStateChange()
-      if (proposal && m2Available) {
-        const refreshedView = await m2.inspect(ctx, proposal)
+      if (proposal) {
+        const refreshedView = await operations.inspect(ctx, proposal)
         setView(refreshedView)
       }
     } catch (err) {
@@ -334,8 +273,8 @@ export default function ProposalFlowPanel({
       const transfer = buildTransfer()
       const overrides = quoteOffer ? buildLimitsOverrides(quoteOffer) : {}
       setBusyAction('prepare')
-      const freshProposal = await m2.prepare(ctx, transfer, overrides)
-      const freshView = await m2.inspect(ctx, freshProposal)
+      const freshProposal = await operations.prepare(ctx, transfer, overrides)
+      const freshView = await operations.inspect(ctx, freshProposal)
       setProposal(freshProposal)
       setView(freshView)
       setPhase('idle')
@@ -357,15 +296,15 @@ export default function ProposalFlowPanel({
     setErrorInfo(null)
     setInfoBanner(null)
     try {
-      const liveView = await m2.inspect(ctx, proposal)
+      const liveView = await operations.inspect(ctx, proposal)
       setView(liveView)
 
       setBusyAction('sign')
       setPhase('waiting_metamask')
       const signer = await ctx.provider.getSigner()
-      const approval = await m2.signApproval(signer, proposal.userOpHash)
-      const updated = m2.addApproval(proposal, approval, liveView.owners, liveView.threshold)
-      const verifiedView = await m2.inspect(ctx, updated)
+      const approval = await signApproval(signer, proposal.userOpHash)
+      const updated = addApproval(proposal, approval, liveView.owners, liveView.threshold)
+      const verifiedView = await operations.inspect(ctx, updated)
       setProposal(updated)
       setView(verifiedView)
       setPhase('idle')
@@ -385,9 +324,9 @@ export default function ProposalFlowPanel({
   }
 
   const handleExport = () => {
-    if (!proposal || !m2Available) return
+    if (!proposal) return
     try {
-      const text = m2.exportProposal(proposal)
+      const text = operations.exportProposal(proposal)
       const blob = new Blob([text], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -412,8 +351,8 @@ export default function ProposalFlowPanel({
     setInfoBanner(null)
     try {
       setBusyAction('import')
-      const imported = await m2.importProposal(ctx, rawText)
-      const inspected = await m2.inspect(ctx, imported)
+      const imported = await operations.importProposal(ctx, rawText)
+      const inspected = await operations.inspect(ctx, imported)
 
       if (mode === 'merge' && proposal && proposal.userOpHash === imported.userOpHash) {
         let merged = proposal
@@ -421,12 +360,12 @@ export default function ProposalFlowPanel({
         let addedCount = 0
         for (const sig of imported.signatures) {
           if (!existingSigners.has(sig.signer.toLowerCase())) {
-            merged = m2.addApproval(merged, sig, inspected.owners, inspected.threshold)
+            merged = addApproval(merged, sig, inspected.owners, inspected.threshold)
             existingSigners.add(sig.signer.toLowerCase())
             addedCount += 1
           }
         }
-        const mergedView = await m2.inspect(ctx, merged)
+        const mergedView = await operations.inspect(ctx, merged)
         setProposal(merged)
         setView(mergedView)
         saveLocalProposal(fingerprint, ctx.wallet, merged)
@@ -465,7 +404,7 @@ export default function ProposalFlowPanel({
     await processImportText(text, mode)
   }
 
-  const pollForReceipt = async (hash) => {
+  const pollForReceipt = async ({ hash, nonce }) => {
     const myRun = ++pollRunRef.current
     setPhase('pending')
     setErrorInfo(null)
@@ -473,7 +412,7 @@ export default function ProposalFlowPanel({
     for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt += 1) {
       if (pollRunRef.current !== myRun) return
       try {
-        const res = await m2.receipt(ctx, hash)
+        const res = await operations.receipt(ctx, hash, nonce)
         if (pollRunRef.current !== myRun) return
         if (res !== null) {
           setReceiptResult(res)
@@ -526,28 +465,27 @@ export default function ProposalFlowPanel({
     setErrorInfo(null)
     setInfoBanner(null)
     setReceiptResult(null)
+    const opRecord = {
+      hash: proposal.userOpHash,
+      nonce: proposal.userOperation.nonce,
+      maxCost: view.maxCost.toString(),
+    }
     try {
       setBusyAction('submit')
-      const hash = await m2.submit(ctx, proposal)
-      const opRecord = {
-        hash,
-        wallet: ctx.wallet,
-        nonce: proposal.userOperation.nonce,
-        transfer: {
-          asset: view.transfer.asset,
-          recipient: view.transfer.recipient,
-          amount: view.transfer.amount.toString(),
-        },
-        maxCost: view.maxCost.toString(),
-        estimatedCost: quoteOffer?.estimatedCost ? quoteOffer.estimatedCost.toString() : null,
-        submittedAt: Date.now(),
-      }
+      await operations.submit(ctx, proposal)
       setPendingOp(opRecord)
       savePendingOp(fingerprint, ctx.wallet, opRecord)
       setBusyAction(null)
-      await pollForReceipt(hash)
+      await pollForReceipt(opRecord)
     } catch (err) {
       setBusyAction(null)
+      if (err.code === 'SUBMISSION_UNKNOWN') {
+        setPendingOp(opRecord)
+        savePendingOp(fingerprint, ctx.wallet, opRecord)
+        setPhase('unknown')
+        setInfoBanner({ tone: 'purple', title: 'Submission outcome unknown', text: err.message })
+        return
+      }
       setPhase('rejected_before_exec')
       setErrorInfo(mapError(err))
     }
@@ -555,7 +493,7 @@ export default function ProposalFlowPanel({
 
   const handleResumePending = async () => {
     if (!canUseLive || !pendingOp?.hash) return
-    await pollForReceipt(pendingOp.hash)
+    await pollForReceipt(pendingOp)
   }
 
   const handleDiscardProposal = () => {
@@ -623,16 +561,6 @@ export default function ProposalFlowPanel({
 
   return (
     <div className="stack" style={{ gap: '18px' }}>
-      {!m2Available && !mockMode && (
-        <div className="banner banner-purple">
-          <div>
-            <div className="banner-title">Awaiting M2 Client Modules</div>
-            <div className="banner-text">{m2StatusMessage}</div>
-          </div>
-          <span className="pill pill-purple">M2 Adapter Standby</span>
-        </div>
-      )}
-
       {/* Lifecycle Stepper */}
       <section className="surface">
         <div className="surface-header">
@@ -651,7 +579,7 @@ export default function ProposalFlowPanel({
           <div className="row">
             <span className="pill pill-purple">Local Off-Chain Workspace</span>
             {(proposal || pendingOp || receiptResult) && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={handleDiscardProposal}>
+              <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(busyAction) || phase === 'pending'} onClick={handleDiscardProposal}>
                 New Proposal
               </button>
             )}
@@ -701,7 +629,7 @@ export default function ProposalFlowPanel({
                 {errorInfo.action ? ` — ${errorInfo.action}` : ''}
               </div>
             </div>
-            {errorInfo.code === 'INSUFFICIENT_FUNDS' && errorInfo.required !== undefined && (
+            {errorInfo.code === 'INSUFFICIENT_FUNDS' && errorInfo.required !== undefined && errorInfo.deposit !== undefined && (
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
@@ -776,17 +704,6 @@ export default function ProposalFlowPanel({
             </button>
           </div>
         </div>
-
-        {isFixture && asset === 'TKN' && (
-          <div className="banner banner-purple">
-            <div>
-              <div className="banner-title">Fixture Mode Notice</div>
-              <div className="banner-text">
-                TKN calldata encodes properly, but the Phase 0 fixture probe only allows ETH transfers and will reject TKN with ESTIMATION InvalidCall() until M1 merges.
-              </div>
-            </div>
-          </div>
-        )}
 
         <div className="two-col">
           <div className="field">

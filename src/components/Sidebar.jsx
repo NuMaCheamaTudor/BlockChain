@@ -1,11 +1,9 @@
 import React from 'react'
-import { m2Available } from '../utils/M2Adapter.js'
 import { useSlidingIndicator } from '../utils/useSlidingIndicator.js'
 import WalletSwitcher from './WalletSwitcher.jsx'
 import {
   IconActivity,
   IconCoins,
-  IconFixture,
   IconLogo,
   IconProposal,
   IconWallets,
@@ -16,7 +14,6 @@ export const NAV_ITEMS = [
   { id: 'balances', label: 'Balances', Icon: IconCoins },
   { id: 'proposals', label: 'Proposals', Icon: IconProposal },
   { id: 'activity', label: 'Activity', Icon: IconActivity },
-  { id: 'fixture', label: 'Fixture', Icon: IconFixture },
 ]
 
 export default function Sidebar({
@@ -27,10 +24,8 @@ export default function Sidebar({
   onSelectWallet,
   deploymentState,
   eventCount,
-  m2Override = false,
 }) {
   const { containerRef, setItemRef, indicator } = useSlidingIndicator(activeTab, eventCount)
-  const m2Lit = m2Override || m2Available
 
   return (
     <aside className="sidebar" aria-label="Workspace sidebar">
@@ -82,51 +77,16 @@ export default function Sidebar({
                   {eventCount}
                 </span>
               )}
-              {id === 'fixture' && (
-                <span
-                  className="dot dot-purple"
-                  style={{ position: 'relative', zIndex: 1 }}
-                  title="Read-only Phase 0 fixture"
-                />
-              )}
             </button>
           )
         })}
       </nav>
 
       <div className="sidebar-footer">
-        <div className="status-cells">
-          <div
-            className="status-cell"
-            title={
-              deploymentState.deployment
-                ? deploymentState.isFixture
-                  ? 'Deployment: Fixture'
-                  : 'Deployment: Product'
-                : 'Deployment: Not deployed'
-            }
-          >
-            <span className="status-cell-label">Deployment</span>
-            <span
-              className={`status-bar ${
-                deploymentState.deployment
-                  ? deploymentState.isFixture
-                    ? 'status-bar-purple'
-                    : 'status-bar-pink'
-                  : 'status-bar-idle'
-              }`}
-            />
-          </div>
-
-          <div
-            className="status-cell"
-            title={m2Lit ? 'M2 Client: Ready' : 'M2 Client: Waiting'}
-          >
-            <span className="status-cell-label">M2 Client</span>
-            <span
-              className={`status-bar ${m2Lit ? 'status-bar-blue' : 'status-bar-idle'}`}
-            />
-          </div>
+        <div className="status-cell">
+          <span className="status-cell-label">
+            {deploymentState.deployment ? 'Local deployment configured' : 'Local deployment missing'}
+          </span>
         </div>
       </div>
     </aside>

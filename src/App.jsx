@@ -14,30 +14,19 @@ import {
   verifyDeployment,
 } from './utils/EthersUtils.js'
 import { buildFingerprint, reconcileChainFingerprint } from './utils/storage.js'
-import {
-  MOCK_DEPLOYMENT,
-  MOCK_EOA_BALANCE,
-  MOCK_EVENTS,
-  MOCK_SESSION,
-  MOCK_WALLETS,
-  MOCK_WALLET_BALANCES,
-} from './utils/mockData.js'
 import Sidebar from './components/Sidebar.jsx'
 import TopHeader from './components/TopHeader.jsx'
 import MobileDock from './components/MobileDock.jsx'
-import DebugMockupPopup from './components/DebugMockupPopup.jsx'
 import WalletPanel from './components/WalletPanel.jsx'
 import BalancesFundingPanel from './components/BalancesFundingPanel.jsx'
 import ProposalFlowPanel from './components/ProposalFlowPanel.jsx'
 import EventHistoryPanel from './components/EventHistoryPanel.jsx'
-import FixtureViewerPanel from './components/FixtureViewerPanel.jsx'
 
 const TAB_TITLES = {
   wallets: 'Overview & Wallets',
   balances: 'Balances & Gas Reserve',
   proposals: 'Proposals & Gas Control',
   activity: 'On-Chain Activity',
-  fixture: 'Read-Only Fixture',
 }
 
 export default function App() {
@@ -46,11 +35,7 @@ export default function App() {
   const [session, setSession] = useState(null)
   const [connecting, setConnecting] = useState(false)
   const [connectError, setConnectError] = useState(null)
-  const [deploymentState, setDeploymentState] = useState({
-    deployment: null,
-    isFixture: false,
-    source: null,
-  })
+  const deploymentState = loadDeployment()
   const [deployCheck, setDeployCheck] = useState(null)
   const [resetNotice, setResetNotice] = useState(null)
 
@@ -64,11 +49,6 @@ export default function App() {
   const [events, setEvents] = useState([])
   const [loadingEvents, setLoadingEvents] = useState(false)
   const [observerMeta, setObserverMeta] = useState({ active: false, lastEvent: null })
-
-  // UI Debug Mockup state (strictly isolated from real chain/storage state)
-  const [mockMode, setMockMode] = useState(false)
-  const [mockScenario, setMockScenario] = useState('ready')
-  const [mockSelectedWallet, setMockSelectedWallet] = useState(MOCK_WALLETS[0])
 
   const sessionSeqRef = useRef(0)
   const walletDataSeqRef = useRef(0)
@@ -101,20 +81,14 @@ export default function App() {
     setObserverMeta({ active: false, lastEvent: null })
   }, [])
 
-  const refreshManifest = useCallback(async () => {
-    const loaded = await loadDeployment({ allowFixtureFallback: true })
-    setDeploymentState(loaded)
-    return loaded
-  }, [])
-
-  useEffect(() => {
-    refreshManifest()
-  }, [refreshManifest])
-
   const hydrateSession = useCallback(
-    async (nextSession, manifestOverride = null) => {
+    async (nextSession) => {
       const mySeq = ++sessionSeqRef.current
+      walletDataSeqRef.current += 1
       setSession(nextSession)
+      setDeployCheck(null)
+      setEoaBalance(null)
+      setDiscoveredWallets([])
       setConnectError(null)
       setResetNotice(null)
 
@@ -126,18 +100,16 @@ export default function App() {
       }
 
       try {
-        const [manifest, eoaEth] = await Promise.all([
-          manifestOverride ? Promise.resolve(manifestOverride) : refreshManifest(),
+        const manifest = loadDeployment()
+        const [check, eoaEth] = await Promise.all([
+          verifyDeployment(nextSession.provider, manifest.deployment),
           nextSession.provider.getBalance(nextSession.address).catch(() => null),
         ])
         if (sessionSeqRef.current !== mySeq) return
         setEoaBalance(eoaEth !== null ? BigInt(eoaEth) : null)
 
-        const check = await verifyDeployment(nextSession.provider, manifest.deployment)
-        if (sessionSeqRef.current !== mySeq) return
-        setDeployCheck(check)
-
         if (!check.ok) {
+          setDeployCheck(check)
           resetWalletState()
           return
         }
@@ -163,11 +135,12 @@ export default function App() {
         }
         const wallets = await discoverWallets(baseCtx, nextSession.address)
         if (sessionSeqRef.current !== mySeq) return
+        setDeployCheck(check)
         setDiscoveredWallets(wallets)
         setLoadingWallets(false)
 
         setSelectedWallet((prev) => {
-          if (!prev) return null
+          if (!prev || wasReset) return null
           const stillValid = wallets.find((w) => w.address === prev.address && w.verified)
           return stillValid ?? null
         })
@@ -177,7 +150,7 @@ export default function App() {
         setConnectError(mapError(err))
       }
     },
-    [refreshManifest, resetWalletState]
+    [resetWalletState]
   )
 
   const handleConnect = async () => {
@@ -292,8 +265,11 @@ export default function App() {
 
   useEffect(() => {
     if (!ctx?.wallet) {
+      walletDataSeqRef.current += 1
       setWalletBalances(null)
       setEvents([])
+      setRefreshingBalances(false)
+      setLoadingEvents(false)
       setObserverMeta({ active: false, lastEvent: null })
       return
     }
@@ -320,6 +296,7 @@ export default function App() {
 
   const handleRefreshWallets = async () => {
     if (!session || !deploymentState.deployment || !deployCheck?.ok) return
+    const mySeq = sessionSeqRef.current
     setLoadingWallets(true)
     try {
       const baseCtx = {
@@ -329,50 +306,21 @@ export default function App() {
         wallet: null,
       }
       const wallets = await discoverWallets(baseCtx, session.address)
-      setDiscoveredWallets(wallets)
+      if (sessionSeqRef.current === mySeq) setDiscoveredWallets(wallets)
     } catch (err) {
-      setConnectError(mapError(err))
+      if (sessionSeqRef.current === mySeq) setConnectError(mapError(err))
     } finally {
-      setLoadingWallets(false)
+      if (sessionSeqRef.current === mySeq) setLoadingWallets(false)
     }
   }
 
   const handleWalletCreated = async (created) => {
+    const mySeq = sessionSeqRef.current
     await handleRefreshWallets()
-    if (created?.verified) {
+    if (created?.verified && sessionSeqRef.current === mySeq) {
       setSelectedWallet(created)
     }
   }
-
-  const handleEnableMockup = () => {
-    setMockSelectedWallet(MOCK_WALLETS[0])
-    setMockMode(true)
-  }
-
-  const handleExitMockup = () => {
-    setMockMode(false)
-  }
-
-  const effectiveSession = mockMode ? MOCK_SESSION : session
-  const effectiveDeploymentState = mockMode
-    ? { deployment: MOCK_DEPLOYMENT, isFixture: false, source: 'ui-mockup' }
-    : deploymentState
-  const effectiveDiscoveredWallets = mockMode ? MOCK_WALLETS : discoveredWallets
-  const effectiveSelectedWallet = mockMode ? mockSelectedWallet : selectedWallet
-  const effectiveEoaBalance = mockMode ? MOCK_EOA_BALANCE : eoaBalance
-  const effectiveWalletBalances = mockMode ? MOCK_WALLET_BALANCES : walletBalances
-  const effectiveEvents = mockMode ? MOCK_EVENTS : events
-  const effectiveObserverMeta = mockMode
-    ? { active: true, lastEvent: 'UserOperationEvent #18' }
-    : observerMeta
-  const effectiveCtx = mockMode
-    ? {
-        provider: null,
-        bundlerUrl: DEFAULT_BUNDLER_URL,
-        deployment: MOCK_DEPLOYMENT,
-        wallet: mockSelectedWallet?.address ?? null,
-      }
-    : ctx
 
   return (
     <div className="workspace-outer">
@@ -380,56 +328,29 @@ export default function App() {
         <Sidebar
           activeTab={activeTab}
           onSelectTab={setActiveTab}
-          discoveredWallets={effectiveDiscoveredWallets}
-          selectedWallet={effectiveSelectedWallet}
-          onSelectWallet={mockMode ? setMockSelectedWallet : setSelectedWallet}
-          deploymentState={effectiveDeploymentState}
-          eventCount={effectiveEvents.length}
-          m2Override={mockMode}
+          discoveredWallets={discoveredWallets}
+          selectedWallet={selectedWallet}
+          onSelectWallet={setSelectedWallet}
+          deploymentState={deploymentState}
+          eventCount={events.length}
         />
 
         <div className="workspace-main">
           <TopHeader
             title={TAB_TITLES[activeTab] || 'Multisig AA'}
-            session={effectiveSession}
-            eoaBalance={effectiveEoaBalance}
+            session={session}
+            eoaBalance={eoaBalance}
             connecting={connecting}
             onConnect={handleConnect}
             onSwitchNetwork={handleSwitchNetwork}
-            onDisconnect={mockMode ? handleExitMockup : handleDisconnect}
-            discoveredWallets={effectiveDiscoveredWallets}
-            selectedWallet={effectiveSelectedWallet}
-            onSelectWallet={mockMode ? setMockSelectedWallet : setSelectedWallet}
+            onDisconnect={handleDisconnect}
+            discoveredWallets={discoveredWallets}
+            selectedWallet={selectedWallet}
+            onSelectWallet={setSelectedWallet}
             onSelectTab={setActiveTab}
           />
 
           <main className="workspace-content">
-            {mockMode && (
-              <div className="banner banner-pink">
-                <div>
-                  <div className="banner-title">Debug Mockup Mode Active (Simulated UI Data)</div>
-                  <div className="banner-text">
-                    Displaying sample local wallets, balances, gas chart and logs for UI review. Not connected to live chain state.
-                  </div>
-                </div>
-                <button type="button" className="btn btn-neon btn-sm" onClick={handleExitMockup}>
-                  Exit Mockup
-                </button>
-              </div>
-            )}
-
-            {!mockMode && deploymentState.isFixture && (
-              <div className="banner banner-purple">
-                <div>
-                  <div className="banner-title">Fixture Mode Active (Phase 0 Probe Factory)</div>
-                  <div className="banner-text">
-                    Loaded <span className="mono">{deploymentState.source}</span>. Only 2-of-3 ETH transfers are supported by the fixture probe until M1 merges <span className="mono">MultiSigAccount.sol</span>. Do not present fixture runs as the final production demo.
-                  </div>
-                </div>
-                <span className="pill pill-purple">FIXTURE</span>
-              </div>
-            )}
-
             {resetNotice && (
               <div className="banner banner-blue">
                 <div>
@@ -484,14 +405,13 @@ export default function App() {
             <div key={activeTab} className="panel-enter">
               {activeTab === 'wallets' && (
                 <WalletPanel
-                  ctx={effectiveCtx}
-                  session={effectiveSession}
-                  isFixture={effectiveDeploymentState.isFixture}
-                  discoveredWallets={effectiveDiscoveredWallets}
-                  selectedWallet={effectiveSelectedWallet}
+                  ctx={ctx}
+                  session={session}
+                  discoveredWallets={discoveredWallets}
+                  selectedWallet={selectedWallet}
                   loadingWallets={loadingWallets}
                   onRefreshWallets={handleRefreshWallets}
-                  onSelectWallet={mockMode ? setMockSelectedWallet : setSelectedWallet}
+                  onSelectWallet={setSelectedWallet}
                   onWalletCreated={handleWalletCreated}
                   onNavigateTab={setActiveTab}
                 />
@@ -499,9 +419,9 @@ export default function App() {
 
               {activeTab === 'balances' && (
                 <BalancesFundingPanel
-                  ctx={effectiveCtx}
-                  eoaBalance={effectiveEoaBalance}
-                  walletBalances={effectiveWalletBalances}
+                  ctx={ctx}
+                  eoaBalance={eoaBalance}
+                  walletBalances={walletBalances}
                   tokenSymbol={deployCheck?.tokenSymbol ?? 'TKN'}
                   tokenDecimals={deployCheck?.tokenDecimals ?? 18}
                   refreshing={refreshingBalances}
@@ -512,32 +432,28 @@ export default function App() {
 
               {activeTab === 'proposals' && (
                 <ProposalFlowPanel
-                  ctx={effectiveCtx}
-                  session={effectiveSession}
-                  selectedWallet={effectiveSelectedWallet}
-                  walletBalances={effectiveWalletBalances}
-                  isFixture={effectiveDeploymentState.isFixture}
+                  key={JSON.stringify([fingerprint, ctx?.wallet, session?.address])}
+                  ctx={ctx}
+                  session={session}
+                  selectedWallet={selectedWallet}
+                  walletBalances={walletBalances}
                   fingerprint={fingerprint}
                   tokenSymbol={deployCheck?.tokenSymbol ?? 'TKN'}
                   tokenDecimals={deployCheck?.tokenDecimals ?? 18}
                   onAfterStateChange={syncSelectedWalletData}
-                  mockMode={mockMode}
-                  mockScenario={mockScenario}
                 />
               )}
 
               {activeTab === 'activity' && (
                 <EventHistoryPanel
-                  ctx={effectiveCtx}
-                  events={effectiveEvents}
+                  ctx={ctx}
+                  events={events}
                   loading={loadingEvents}
-                  observerMeta={effectiveObserverMeta}
+                  observerMeta={observerMeta}
                   onRefresh={syncSelectedWalletData}
-                  mockMode={mockMode}
                 />
               )}
 
-              {activeTab === 'fixture' && <FixtureViewerPanel />}
             </div>
           </main>
         </div>
@@ -546,16 +462,9 @@ export default function App() {
       <MobileDock
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        eventCount={effectiveEvents.length}
+        eventCount={events.length}
       />
 
-      <DebugMockupPopup
-        mockMode={mockMode}
-        mockScenario={mockScenario}
-        onEnableMockup={handleEnableMockup}
-        onChangeScenario={setMockScenario}
-        onExitMockup={handleExitMockup}
-      />
     </div>
   )
 }

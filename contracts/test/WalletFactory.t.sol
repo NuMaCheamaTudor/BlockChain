@@ -4,10 +4,10 @@ pragma solidity 0.8.28;
 import {Test} from "forge-std/Test.sol";
 import {IWalletFactory} from "../src/interfaces/IWalletFactory.sol";
 import {IMultiSigAccount} from "../src/interfaces/IMultiSigAccount.sol";
+import {WalletFactory} from "../src/WalletFactory.sol";
 import {WalletFactoryBase} from "../src/WalletFactoryBase.sol";
 import {LocalEntryPoint} from "../script/LocalEntryPoint.sol";
 import {Phase0Account} from "./Phase0Account.sol";
-import {Phase0WalletFactory} from "./fixtures/Phase0WalletFactory.sol";
 
 /// Deploys an account that reports a different EntryPoint than its factory.
 contract MisboundWalletFactory is WalletFactoryBase {
@@ -18,8 +18,7 @@ contract MisboundWalletFactory is WalletFactoryBase {
     }
 }
 
-/// Factory behaviour against the real pinned EntryPoint. Accounts come from the Phase 0
-/// probe, which accepts 2-of-3 only. General M-of-N bounds are re-run with M1's account.
+/// Factory behaviour with MultiSigAccount and the pinned EntryPoint.
 contract WalletFactoryTest is Test {
     address a = makeAddr("ownerA");
     address b = makeAddr("ownerB");
@@ -27,11 +26,11 @@ contract WalletFactoryTest is Test {
     address d = makeAddr("ownerD");
     address creator = makeAddr("creator");
     address entryPoint;
-    Phase0WalletFactory factory;
+    WalletFactory factory;
 
     function setUp() public {
         entryPoint = LocalEntryPoint.deploy(vm);
-        factory = new Phase0WalletFactory(entryPoint);
+        factory = new WalletFactory(entryPoint);
     }
 
     function owners(address x, address y, address z) internal pure returns (address[] memory list) {
@@ -43,10 +42,10 @@ contract WalletFactoryTest is Test {
         assertEq(factory.entryPoint(), LocalEntryPoint.ADDRESS);
 
         vm.expectRevert(IWalletFactory.InvalidEntryPoint.selector);
-        new Phase0WalletFactory(address(0));
+        new WalletFactory(address(0));
         // Code alone is insufficient: any other contract is rejected.
         vm.expectRevert(IWalletFactory.InvalidEntryPoint.selector);
-        new Phase0WalletFactory(address(factory));
+        new WalletFactory(address(factory));
     }
 
     function test_CreatesAccountWithPolicyEntryPointAndEvent() public {
@@ -68,7 +67,8 @@ contract WalletFactoryTest is Test {
 
     function test_IndexesEveryOwnerInCreationOrder() public {
         address first = factory.createAccount(owners(a, b, c), 2);
-        address second = factory.createAccount(owners(d, c, b), 2);
+        address second = factory.createAccount(owners(d, c, b), 3);
+        assertEq(IMultiSigAccount(payable(second)).threshold(), 3);
 
         assertTrue(first != second, "new account per call");
         address[] memory both = new address[](2);

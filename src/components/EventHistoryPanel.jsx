@@ -15,9 +15,8 @@ export default function EventHistoryPanel({
   loading,
   observerMeta,
   onRefresh,
-  mockMode = false,
 }) {
-  const ready = Boolean((ctx?.provider && ctx?.deployment && ctx?.wallet) || mockMode)
+  const ready = Boolean(ctx?.provider && ctx?.deployment && ctx?.wallet)
 
   return (
     <section className="surface">
@@ -46,7 +45,7 @@ export default function EventHistoryPanel({
           <button
             type="button"
             className="btn btn-sm"
-            disabled={!ready || loading || mockMode}
+            disabled={!ready || loading}
             onClick={onRefresh}
           >
             {loading ? 'Querying…' : 'Refresh'}

@@ -14,7 +14,6 @@ import { IconChevronRight, IconShield, IconWallets } from './Icons.jsx'
 export default function WalletPanel({
   ctx,
   session,
-  isFixture,
   discoveredWallets,
   selectedWallet,
   loadingWallets,
@@ -344,17 +343,6 @@ export default function WalletPanel({
               + My EOA
             </button>
           </div>
-
-          {isFixture && (
-            <div className="banner banner-purple">
-              <div>
-                <div className="banner-title">Fixture Factory Constraint</div>
-                <div className="banner-text">
-                  The Phase 0 fixture probe accepts only 2-of-3 wallets and ETH transfers until M1 merges MultiSigAccount.sol.
-                </div>
-              </div>
-            </div>
-          )}
 
           <form className="stack" onSubmit={handleCreate}>
             {ownerInputs.map((val, idx) => (

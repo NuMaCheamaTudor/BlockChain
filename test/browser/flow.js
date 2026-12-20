@@ -1,7 +1,7 @@
 // Dev-only browser check of the M2 modules, not application UI. Served by `npm run dev`, it runs the module
 // flow from a page on http://127.0.0.1:5173 through the /bundler proxy, with any EIP-1193 provider:
 //   const flow = await import('/test/browser/flow.js')
-//   const deployment = await (await fetch('/.work/fixture/addresses.json')).json()  // or /src/contracts/addresses.json
+//   const { deployment } = (await import('/src/utils/EthersUtils.js')).loadDeployment()
 //   await flow.run(window.ethereum, { deployment })   // MetaMask with lab accounts 1 and 2 connected (manual)
 //   await flow.run(flow.anvil(), { deployment })      // Anvil's unlocked test accounts (automated, not MetaMask)
 // The first two connected accounts become owners A and B of a new 2-of-3 wallet with lab account 3. A pays for
