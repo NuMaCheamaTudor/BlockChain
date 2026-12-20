@@ -11,7 +11,7 @@ import { encodeSignatures, verifyApprovals } from './SignatureUtils.js'
 
 const ENTRY_POINT = '0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108'
 const CHAIN_ID = 31337n
-const MAX_INPUT_BYTES = 64 * 1024
+export const MAX_PROPOSAL_BYTES = 64 * 1024
 const MAX_UINT120 = (1n << 120n) - 1n
 const GAS_KEYS = ['callGasLimit', 'verificationGasLimit', 'preVerificationGas']
 const FEE_KEYS = ['maxFeePerGas', 'maxPriorityFeePerGas']
@@ -388,7 +388,9 @@ export async function inspect(ctx, proposal) {
 /** Parses untrusted proposal text (≤ 64 KiB, strict v1 schema) and inspects it against live state. */
 export async function importProposal(ctx, text) {
   if (typeof text !== 'string') throw fail('INVALID_PROPOSAL', 'Proposal must be JSON text')
-  if (new TextEncoder().encode(text).length > MAX_INPUT_BYTES) throw fail('INVALID_PROPOSAL', 'Proposal exceeds 64 KiB')
+  if (text.length > MAX_PROPOSAL_BYTES || new TextEncoder().encode(text).length > MAX_PROPOSAL_BYTES) {
+    throw fail('INVALID_PROPOSAL', 'Proposal exceeds 64 KiB')
+  }
   let value
   try {
     value = JSON.parse(text)

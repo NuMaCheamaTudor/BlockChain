@@ -130,7 +130,7 @@ contract MultiSigAccount is IMultiSigAccount {
         uint256 required = threshold;
         if (signatures.length != required * SIGNATURE_LENGTH) return false;
         bytes32 digest = _approvalDigest(userOpHash);
-        address previous; // address(0), below every possible owner
+        address previous = address(0);
         for (uint256 i; i < required; ++i) {
             uint256 offset = i * SIGNATURE_LENGTH;
             (address signer, ECDSA.RecoverError err,) =

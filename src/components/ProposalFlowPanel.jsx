@@ -82,6 +82,7 @@ export default function ProposalFlowPanel({
 
   const pollRunRef = useRef(0)
   const canUseLive = Boolean(ctx?.provider && ctx?.deployment && ctx?.wallet && session)
+  const canEditProposal = canUseLive && !pendingOp
 
   useEffect(() => {
     pollRunRef.current += 1
@@ -197,6 +198,7 @@ export default function ProposalFlowPanel({
   }
 
   const handleFieldChange = (setter) => (value) => {
+    if (!canEditProposal) return
     setter(value)
     setErrorInfo(null)
     if (proposal) {
@@ -215,7 +217,7 @@ export default function ProposalFlowPanel({
   const handleQuote = async (useEditedLimits = false) => {
     setErrorInfo(null)
     setInfoBanner(null)
-    if (!canUseLive) return
+    if (!canEditProposal) return
     try {
       const transfer = buildTransfer()
       const overrides = useEditedLimits ? buildLimitsOverrides(quoteOffer) : {}
@@ -268,7 +270,7 @@ export default function ProposalFlowPanel({
     setErrorInfo(null)
     setInfoBanner(null)
     setReceiptResult(null)
-    if (!canUseLive) return
+    if (!canEditProposal) return
     try {
       const transfer = buildTransfer()
       const overrides = quoteOffer ? buildLimitsOverrides(quoteOffer) : {}
@@ -346,7 +348,7 @@ export default function ProposalFlowPanel({
   }
 
   const processImportText = async (rawText, mode = 'replace') => {
-    if (!canUseLive) return
+    if (!canEditProposal) return
     setErrorInfo(null)
     setInfoBanner(null)
     try {
@@ -354,7 +356,10 @@ export default function ProposalFlowPanel({
       const imported = await operations.importProposal(ctx, rawText)
       const inspected = await operations.inspect(ctx, imported)
 
-      if (mode === 'merge' && proposal && proposal.userOpHash === imported.userOpHash) {
+      if (mode === 'merge' && proposal) {
+        if (proposal.userOpHash !== imported.userOpHash) {
+          throw Object.assign(new Error('Merge requires a file with the same UserOperation hash.'), { code: 'INVALID_PROPOSAL' })
+        }
         let merged = proposal
         const existingSigners = new Set(merged.signatures.map((s) => s.signer.toLowerCase()))
         let addedCount = 0
@@ -400,8 +405,15 @@ export default function ProposalFlowPanel({
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    const text = await file.text()
-    await processImportText(text, mode)
+    if (file.size > operations.MAX_PROPOSAL_BYTES) {
+      setErrorInfo(mapError(Object.assign(new Error('Proposal exceeds 64 KiB'), { code: 'INVALID_PROPOSAL' })))
+      return
+    }
+    try {
+      await processImportText(await file.text(), mode)
+    } catch (error) {
+      setErrorInfo(mapError(error))
+    }
   }
 
   const pollForReceipt = async ({ hash, nonce }) => {
@@ -461,7 +473,7 @@ export default function ProposalFlowPanel({
   }
 
   const handleSubmit = async () => {
-    if (!canUseLive || !proposal || !view) return
+    if (!canEditProposal || !proposal || !view) return
     setErrorInfo(null)
     setInfoBanner(null)
     setReceiptResult(null)
@@ -521,11 +533,11 @@ export default function ProposalFlowPanel({
     proposal?.signatures?.some((s) => s.signer.toLowerCase() === connectedAddr)
   )
   const canSign = Boolean(
-    canUseLive && proposal && view && isOwner && !alreadySigned && verifiedCount < view.threshold && !busyAction
+    canEditProposal && proposal && view && isOwner && !alreadySigned && verifiedCount < view.threshold && !busyAction
   )
   const depositEnough = Boolean(view && view.deposit >= view.maxCost)
   const canSubmit = Boolean(
-    canUseLive &&
+    canEditProposal &&
       proposal &&
       view &&
       verifiedCount === view.threshold &&
@@ -691,6 +703,7 @@ export default function ProposalFlowPanel({
             <button
               type="button"
               className={`segmented-btn ${asset === 'ETH' ? 'active' : ''}`}
+              disabled={!canEditProposal}
               onClick={() => handleFieldChange(setAsset)('ETH')}
             >
               ETH
@@ -698,6 +711,7 @@ export default function ProposalFlowPanel({
             <button
               type="button"
               className={`segmented-btn ${asset === 'TKN' ? 'active' : ''}`}
+              disabled={!canEditProposal}
               onClick={() => handleFieldChange(setAsset)('TKN')}
             >
               {tokenSymbol}
@@ -716,7 +730,7 @@ export default function ProposalFlowPanel({
               placeholder="0x…"
               value={recipient}
               onChange={(e) => handleFieldChange(setRecipient)(e.target.value)}
-              disabled={!canUseLive || Boolean(busyAction)}
+              disabled={!canEditProposal || Boolean(busyAction)}
             />
           </div>
 
@@ -739,7 +753,7 @@ export default function ProposalFlowPanel({
               placeholder="0.01"
               value={amountInput}
               onChange={(e) => handleFieldChange(setAmountInput)(e.target.value)}
-              disabled={!canUseLive || Boolean(busyAction)}
+              disabled={!canEditProposal || Boolean(busyAction)}
             />
           </div>
         </div>
@@ -748,7 +762,7 @@ export default function ProposalFlowPanel({
           <button
             type="button"
             className="btn btn-blue"
-            disabled={!canUseLive || quoting || Boolean(busyAction)}
+            disabled={!canEditProposal || quoting || Boolean(busyAction)}
             onClick={() => handleQuote(false)}
           >
             {quoting ? 'Quoting Bundler…' : 'Quote Gas & Fees'}
@@ -758,7 +772,7 @@ export default function ProposalFlowPanel({
             <button
               type="button"
               className="btn btn-purple"
-              disabled={!canUseLive || quoting || Boolean(busyAction)}
+              disabled={!canEditProposal || quoting || Boolean(busyAction)}
               onClick={() => handleQuote(true)}
             >
               Preview Edited Limits
@@ -768,7 +782,7 @@ export default function ProposalFlowPanel({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!canUseLive || quoting || Boolean(busyAction)}
+            disabled={!canEditProposal || quoting || Boolean(busyAction)}
             onClick={handlePrepare}
           >
             {busyAction === 'prepare' ? 'Preparing…' : 'Prepare & Freeze Proposal'}
@@ -953,7 +967,7 @@ export default function ProposalFlowPanel({
                 type="file"
                 accept="application/json,.json"
                 className="file-input-hidden"
-                disabled={!canUseLive || Boolean(busyAction)}
+                disabled={!canEditProposal || Boolean(busyAction)}
                 onChange={(e) => handleFileImport(e, 'replace')}
               />
             </label>
@@ -965,7 +979,7 @@ export default function ProposalFlowPanel({
                   type="file"
                   accept="application/json,.json"
                   className="file-input-hidden"
-                  disabled={!canUseLive || Boolean(busyAction)}
+                  disabled={!canEditProposal || Boolean(busyAction)}
                   onChange={(e) => handleFileImport(e, 'merge')}
                 />
               </label>
@@ -974,7 +988,7 @@ export default function ProposalFlowPanel({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              disabled={!canUseLive}
+              disabled={!canEditProposal}
               onClick={() => setShowPasteImport((s) => !s)}
             >
               {showPasteImport ? 'Hide Paste' : 'Paste JSON'}
@@ -1000,7 +1014,7 @@ export default function ProposalFlowPanel({
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                disabled={!importText.trim() || Boolean(busyAction)}
+                disabled={!canEditProposal || !importText.trim() || Boolean(busyAction)}
                 onClick={() => processImportText(importText, 'replace')}
               >
                 Verify &amp; Import
@@ -1009,7 +1023,7 @@ export default function ProposalFlowPanel({
                 <button
                   type="button"
                   className="btn btn-purple btn-sm"
-                  disabled={!importText.trim() || Boolean(busyAction)}
+                  disabled={!canEditProposal || !importText.trim() || Boolean(busyAction)}
                   onClick={() => processImportText(importText, 'merge')}
                 >
                   Verify &amp; Merge Approvals
