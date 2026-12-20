@@ -1,9 +1,9 @@
 # Release handover
 
-**Branch** `integration/final`. The final runtime change is `d0bfd2c297b59713291338988ed7598b94b371f3`. Use `git rev-parse HEAD` for the tip including documentation. The branch starts from `d09a7af`, which already contains M1. Merges `23347e8` and `61bda61` preserve M2 and M3.
+**Release branch** `codex/oracle-ipfs`, based on the verified wallet release `7e1aba5`. The implementation commits are `e33c8de` for the oracle and `aef63e6` for receipt storage and CI. Use `git rev-parse HEAD` for the current tip.
 
-**Completed** Production deployment, live React and ERC-4337 integration, signed gas preflight, resumable receipt checks, defensive file import limits, CI and grading traceability. The changes are in contracts, scripts, src, test/browser, .github/workflows and docs. Run `git diff --stat d09a7af..HEAD` for the full file list.
+**Completed** Chainlink-compatible Solidity reader, simulated Anvil quotes, indicative USD display, local Kubo receipt archiving, browser CID verification, and the two remaining rubric entries. The changes are in contracts, scripts, src, Vite configuration, the dependency lock, CI and docs. Run `git diff --stat 7e1aba5..HEAD` for the full file list.
 
-**Verified** `npm run check` passed format, ABI, compile, 81 Forge tests, six JS tests, Vite and both Anvil/Alto checks. Chrome passed the two-owner ETH and TKN demo, failed execution, event updates and 390 px navigation. The [release report](reports/FINAL_RELEASE_REPORT.md) records the exact results and limits.
+**Verified** `npm run check -- --ipfs` passed 83 Forge tests, six JavaScript tests, the build and actual Anvil, Alto and Kubo checks. The compiled browser confirmed stale-price handling and a two-context receipt exchange. The Solidity reader also passed a read-only simulation against the published Sepolia Chainlink feed. Commands and recorded evidence are in the [release report](reports/FINAL_RELEASE_REPORT.md).
 
-**Open** Cross-check the original standalone project spec if supplied. Complete actual MetaMask onboarding in a disposable profile if authorized. Confirm GitHub Actions for the final candidate and then advance main to the same tested commit.
+Check the release SHA and CI with `git ls-remote --heads origin main` and `gh run list --branch main --limit 1`. Reproduce the local demo with the [README](../README.md#start-the-demo).

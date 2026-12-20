@@ -27,15 +27,15 @@ The rubric lists one default point, six regular points and up to three complexit
 | SCO-02 | Tests | Foundry tests, offline JS tests and fresh Anvil/Alto integration. |
 | SCO-03 | Advanced OOP and patterns | IAccount implementation, ERC20 inheritance and the WalletFactory pattern. |
 | SCO-04 | ERC standards | Actual ERC-20 and ERC-4337 v0.8.0 execution through Alto. |
+| SCO-05 | Oracles | The Solidity reader checks Chainlink ETH/USD rounds. The UI shows indicative USD values. Foundry covers fresh, stale, invalid and unavailable rounds, and the same reader was exercised against the published Sepolia proxy. |
+| SCO-06 | Decentralized storage | A local Kubo node pins mined-operation receipt records. The browser retrieves by CID and independently verifies the bytes before displaying the receipt. |
 | WEBO-01 | Observer pattern | Filtered ethers events refresh balances and on-chain history. An external ETH deposit updated the open browser without a manual refresh. T18. |
 | WEBO-02 | Gas estimation and cost limit | Alto quote, editable gas and fee limits, maximum prefund and actual on-chain charge. The browser edited call gas before signing. T14. |
 | WEBO-03 | Transaction states and exceptions | Browser rejection handling, bundler submission, receipt polling, revert reason and successful bundle with inner failure. T16–T17. |
 
-Oracles and decentralized storage were excluded from the selected options.
-
 ## Course and test traceability
 
-Labs 1–2 informed provider and account handling. Labs 3–4 informed Solidity function and event coverage, gas and Foundry assertions. Labs 5–6 informed ERC-20 and checked ETH transfer behavior. Lab 7 informed the React provider and listener lifecycle. Lab 8 informed factory creation and access checks. Lab 10 informed Slither triage and defensive property testing.
+Labs 1–2 informed provider and account handling. Labs 3–4 informed Solidity function and event coverage, gas and Foundry assertions. Labs 5–6 informed ERC-20 and checked ETH transfer behavior. Lab 7 informed the React provider and listener lifecycle. Lab 8 informed factory creation and access checks. Lab 9 informed oracle integration and stale-round handling. Lab 10 informed Slither triage and defensive property testing.
 
 | Test IDs | Evidence |
 |---|---|

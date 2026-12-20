@@ -20,7 +20,8 @@ npm run dev                # terminal 3: Vite on 127.0.0.1:5173, same-origin /bu
 2. Runs [Deploy.s.sol](../contracts/script/Deploy.s.sol) with `--unlocked --sender` set to Anvil account 0. No private key is passed, stored or logged.
 3. Places EntryPoint v0.8.0 at `0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108`. It uses the pinned published bytecode, the v0.8.0 salt and the deterministic deployer, as [local.mjs](../scripts/local.mjs) does. If the EntryPoint is already there, the script reuses it after checking the address derivation and the EIP-712 domain. The live runtime must then equal the pinned `deployedBytecode`. The only bytes allowed to differ are the zero-filled immutables set by the constructor: the SenderCreator address, the EIP-712 cache and the chain ID.
 4. Deploys the factory, then DemoToken with the full 1,000,000 TKN going to account 0. It then transfers 10,000 TKN to each of accounts 1–3, the demo owners.
-5. Re-reads every mined receipt, the code, the EntryPoint domain, `factory.entryPoint()`, token metadata and balances. Only after these checks does it atomically write `{chainId, entryPoint, factory, demoToken, fromBlock}`.
+5. Deploys a simulated ETH/USD feed and its read-only oracle after the wallet contracts.
+6. Re-reads every mined receipt, the code, the EntryPoint domain, `factory.entryPoint()`, token metadata, balances and the initial oracle quote. Only after these checks does it atomically write `{chainId, entryPoint, factory, demoToken, ethUsdOracle, fromBlock}`.
 
 On a fresh chain, the addresses are deterministic:
 
@@ -107,3 +108,20 @@ Anvil keeps state only in memory. To reset:
 4. Discard local proposal files, including exported copies.
 
 On an identical fresh chain, an old approval can become valid again, so discard every approval after a reset. See the [threat model](THREAT_MODEL.md).
+
+## Oracle verification
+
+The Anvil manifest points to an EthUsdOracle backed by a deterministic mock. The reader accepts a fresh positive answer with an update timestamp and supported decimals. The local quote expires an hour after its round timestamp. If you need a fresh demo quote, from the lab deployer account use the mock feed's `setRound(int256,uint256)` with `200000000000` and the current Anvil block timestamp. The reader exposes its feed address through `feed()`.
+
+For a live integration check, use a Sepolia RPC in Forge simulation mode. The script deploys the reader inside the simulation and calls [Chainlink’s published proxy](https://docs.chain.link/data-feeds/api-reference#aggregatorv3interface) with a 24-hour freshness limit. It needs no signer, funds or broadcast.
+
+```sh
+node scripts/foundry.mjs forge script --root contracts contracts/script/CheckChainlink.s.sol:CheckChainlink \
+  --rpc-url https://ethereum-sepolia-rpc.publicnode.com
+```
+
+## Receipt storage boundary
+
+Vite dev and preview expose a same-origin route for archive and retrieval on loopback. An archive request contains only two identifiers. The route queries Anvil for the mined bundle and matching EntryPoint event, then constructs a fixed public receipt record. It never forwards browser request bodies to Kubo. Kubo pins each receipt as a single raw block. The browser recomputes its SHA-256 CIDv1 and validates the receipt schema on retrieval. CID verification establishes content integrity. The original bundle hash and event can also be checked against the chain.
+
+Kubo's administration API is bound to 127.0.0.1:5001. Keep the demo repository in offline mode to avoid publishing the test receipts to peers. Offline pins are available to that local Kubo repository. See the [README](../README.md#usd-estimates-and-ipfs-receipts) for node setup and the [Kubo RPC security guidance](https://docs.ipfs.tech/reference/kubo/rpc/#getting-started) for its API boundary.

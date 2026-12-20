@@ -1,5 +1,25 @@
 # Final release report
 
+## Oracle and IPFS release
+
+The optional-criteria release extends the verified baseline at `7e1aba5`. The [grading matrix](../REQUIREMENTS.md) now records all nine mandatory and all nine listed optional criteria. The original course rubric still caps each category and leaves scoring to the professor.
+
+| Check | Observed result |
+|---|---|
+| Full release gate | `npm run check -- --ipfs` passed using Node 22.14.0, npm 10.9.2, Foundry 1.7.1, Alto 0.0.21 and Kubo 0.43.1. It passed **83 Forge tests**, **6 JavaScript tests**, ABI and format checks, Vite build, the compatibility spike, and the two-owner ETH and TKN flow. The two added Solidity tests cover fresh, stale, invalid and unavailable oracle rounds. |
+| Live Chainlink | At Sepolia block `12376992`, the Solidity reader returned `152592736619` at 8 decimals from the published ETH/USD proxy `0x694AA1769357215DE4FAC081bf1f309aDC325306`. The feed update was `1797777084` (20 December 2026 14:31:24 UTC). The script ran as a read-only Forge simulation. [Chainlink feed documentation](https://docs.chain.link/data-feeds/api-reference#aggregatorv3interface) |
+| Kubo storage | The test pinned and retrieved the real mined TKN receipt from bundle `0x87742160367597f9f1c090b53d58452b20f5a9b2fef3014ecd86283e6eb4e35c`. Its CID was `bafkreihsskqro3iwlxc44t5nvr7e5krkd7ge232fckh7nnicoa5f4iyniu`. Independent byte verification passed and a changed byte was rejected. The node used a disposable repository. |
+| Storage boundary | The route refused cross-origin writes, requests with additional fields, and hashes without a matching mined event. Retrieval returned a controlled unavailable response after the daemon stopped. The route derives archived fields from Anvil and never forwards browser request bodies to Kubo. |
+| Compiled browser | Chrome showed the simulated $100.00 estimate for 0.05 ETH and $20.00 for a 0.01 ETH transfer. After expiring the mock round, the UI showed the stale status and ETH funding still mined. Two browser contexts used Alto for ETH and TKN, including an independently verified failure receipt, and passed the 390 px check. |
+| Browser IPFS | Chrome archived the TKN operation and independently retrieved it in another browser context with verified CID `bafkreihyleso5ykzuhzoa5ky4wjrzlqyb7zzrmf4jicyseo2csl2cadvim`. Both browser contexts used disposable Anvil accounts. |
+| Runtime dependencies | `npm audit --omit=dev` reported zero advisories at verification time. |
+
+The browser demo uses a **simulated $2,000/ETH price** on Anvil chain 31337. The Sepolia result above is separate evidence of live feed interoperability. Prices are indicative, and the wallet never relies on the reader for authorization or execution. Kubo ran in offline mode. The reported CIDs identify the test records, whose availability depends on the test repositories. Public peer replication was outside this demo.
+
+The [README](../../README.md#usd-estimates-and-ipfs-receipts) has setup and use instructions. [Deployment notes](../DEPLOYMENT.md#oracle-verification) include the live read-only check.
+
+## Original wallet release
+
 Verified on 20 December 2026 using only Anvil accounts, assets and chain 31337. The project includes MultiSigAccount, WalletFactory and DemoToken, the reference ERC-4337 v0.8.0 EntryPoint, Alto 0.0.21, and the React wallet. The browser uses the same proposal and approval modules as the automated end-to-end command.
 
 ## Integration and source review
