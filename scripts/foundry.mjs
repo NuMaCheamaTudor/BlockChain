@@ -10,6 +10,6 @@ export function binary(tool) {
   )
 }
 
-if (process.argv[2] === 'forge') {
-  execFileSync(binary('forge'), process.argv.slice(3), { stdio: 'inherit' })
+if (['forge', 'anvil', 'cast'].includes(process.argv[2]) && /foundry\.mjs$/.test(process.argv[1])) {
+  execFileSync(binary(process.argv[2]), process.argv.slice(3), { stdio: 'inherit' })
 }
