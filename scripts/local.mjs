@@ -84,7 +84,7 @@ export async function localChain(url) {
  */
 export async function attestEntryPoint(provider) {
   const code = getBytes(await provider.getCode(entryPoint))
-  if (code.length === 0) throw Error(`No EntryPoint at ${entryPoint}. Deploy first with npm run deploy (npm run deploy -- --fixture until M1 merges).`)
+  if (code.length === 0) throw Error(`No EntryPoint at ${entryPoint}. Deploy first with npm run deploy.`)
   const expected = getBytes(reference.deployedBytecode)
   assert(code.length === expected.length && code.every((byte, i) => byte === expected[i] || expected[i] === 0),
     'EntryPoint runtime differs from the pinned v0.8.0 artifact')

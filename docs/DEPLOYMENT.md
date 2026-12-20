@@ -1,6 +1,6 @@
 # Local chain, deployment and bundler
 
-M2 operating notes for the lab chain and the local ERC-4337 bundler. Contracts and the manifest follow [v1](INTERFACES.md). Use only the disposable Anvil accounts below. Their keys come from Anvil's public test mnemonic, so never send real funds to them or expose the node to a network.
+Operating notes for the lab chain and the local ERC-4337 bundler. Contracts and the manifest follow [v1](INTERFACES.md). Use only the disposable Anvil accounts below. Their keys come from Anvil's public test mnemonic, so never send real funds to them or expose the node to a network.
 
 ## Start, deploy, verify
 
@@ -9,13 +9,12 @@ Run from the repository root after `npm ci --ignore-scripts`. The chain and the 
 ```sh
 npm run chain              # terminal 1: Anvil 1.7.1 on 127.0.0.1:8545, chain 31337, Prague rules
 npm run deploy             # product stack, writes src/contracts/addresses.json
-npm run deploy -- --fixture   # until M1 merges: Phase 0 probe factory, writes .work/fixture/addresses.json
 npm run bundler            # terminal 2: Alto 0.0.21 on 127.0.0.1:4337, needs the chain and the EntryPoint
-npm run e2e -- --fixture   # optional: the two-owner proposal flow against the running stack
+npm run e2e   # optional: the two-owner proposal flow against the running stack
 npm run dev                # terminal 3: Vite on 127.0.0.1:5173, same-origin /bundler proxy to Alto
 ```
 
-`npm run deploy` refuses to run until M1's `MultiSigAccount` and the product `WalletFactory` are built. It never writes a product manifest for the fixture. Set `RPC_URL` only to another loopback Anvil port. The deployment:
+`npm run deploy` compiles the product stack, including the factory and its MultiSigAccount implementation. Set `RPC_URL` only to another loopback Anvil port. The deployment uses the following steps.
 
 1. Checks chain 31337 and compiles with Forge.
 2. Runs [Deploy.s.sol](../contracts/script/Deploy.s.sol) with `--unlocked --sender` set to Anvil account 0. No private key is passed, stored or logged.
@@ -28,10 +27,10 @@ On a fresh chain, the addresses are deterministic:
 |Contract|Address|
 |---|---|
 |EntryPoint v0.8.0|0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108|
-|WalletFactory (fixture or product)|0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512|
+|WalletFactory|0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512|
 |DemoToken|0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0|
 
-Redeploying on a running chain creates a new factory and token and moves `fromBlock`. `npm run check` runs `node scripts/e2e.mjs --fresh --fixture` on its own disposable chain and bundler on free ports, so it never touches the lab chain.
+Redeploying on a running chain creates a new factory and token and moves `fromBlock`. `npm run check` runs `node scripts/e2e.mjs --fresh` on its own disposable chain and bundler on free ports, so it never touches the lab chain.
 
 Verify independently with Cast through the pinned binary:
 
@@ -70,7 +69,7 @@ curl -s -X POST -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"eth_supportedEntryPoints","params":[]}' http://127.0.0.1:4337
 ```
 
-`npm run e2e -- --fixture` drives the stack through the client modules ([UserOperation.js](../src/utils/UserOperation.js), [SignatureUtils.js](../src/utils/SignatureUtils.js)) with two independent owner contexts exchanging a proposal file. To use the proxy, run it with `BUNDLER_URL=http://127.0.0.1:5173/bundler`. It does the following:
+`npm run e2e` drives the stack through the client modules ([UserOperation.js](../src/utils/UserOperation.js), [SignatureUtils.js](../src/utils/SignatureUtils.js)) with two independent owner contexts exchanging a proposal file. To use the proxy, run it with `BUNDLER_URL=http://127.0.0.1:5173/bundler`. It does the following:
 
 1. Creates a wallet through the deployed factory, owned by accounts 1–3, with account 4 as creator.
 2. Funds the wallet with ETH, deposits the amount that `quote` reports, and prints the raw estimate, the recommended limits, the fees and the estimated and maximum costs.
@@ -78,9 +77,10 @@ curl -s -X POST -H 'content-type: application/json' \
 4. Shows that a duplicate approval, a non-owner approval and a below-threshold submission are rejected.
 5. Owner 2 imports the file in a separate context, approves it, is refused while the deposit is below the maximum cost, tops it up and submits through Alto.
 6. Polls the receipt and checks the balances, the nonce, the deposit, and that the charge equals gas used × min(maxFee, baseFee + tip), within the maximum.
-7. Shows that an altered operation with a recomputed hash is rejected, and that the executed file is stale.
+7. Shows that an altered operation with a recomputed hash is rejected and the executed file is stale.
+8. Repeats the two-owner exchange and Alto submission with DemoToken and verifies the token balances, advance to nonce 2 and debit from the gas deposit.
 
-The same flow runs in a browser page through `npm run dev` with [test/browser/flow.js](../test/browser/flow.js); the manual MetaMask procedure is in [M3 integration §8](handoffs/M3_WEB3_INTEGRATION.md#8-manual-metamask-check-pending-needs-a-person).
+Use the [README walkthrough](../README.md#demonstrate-two-independent-approvals) for the actual React app. The [browser module harness](../test/browser/flow.js) is a test-only alternative for the ETH path.
 
 Raw-signature rejections below the module layer stay covered by the Phase 0 spike in `npm run check`: AA24 at Alto and at the EntryPoint, and AA25 at the EntryPoint.
 
@@ -101,9 +101,9 @@ Import only these accounts into a separate MetaMask profile used only for the la
 
 Anvil keeps state only in memory. To reset:
 
-1. Stop the bundler and the chain with Ctrl-C.
+1. Stop Vite, the bundler and the chain with Ctrl-C.
 2. Run `npm run chain`, `npm run deploy` and `npm run bundler` again. This produces the same contract addresses as before. The bundler's helpers and executor are new.
-3. In MetaMask, clear activity and nonce data for the lab accounts.
-4. Delete local proposal files.
+3. Start Vite again. If MetaMask retains old nonces, clear activity data for the lab accounts in its advanced settings.
+4. Discard local proposal files, including exported copies.
 
 On an identical fresh chain, an old approval can become valid again, so discard every approval after a reset. See the [threat model](THREAT_MODEL.md).

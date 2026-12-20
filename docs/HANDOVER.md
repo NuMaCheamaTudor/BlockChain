@@ -1,9 +1,9 @@
 # Release handover
 
-**Branch** `integration/final`. Use `git rev-parse HEAD` for the tip. The integration starts at `d09a7af` with M1 already merged. Merge commits `23347e8` and `61bda61` preserve the M2 and M3 histories.
+**Branch** `integration/final`. The final runtime change is `d0bfd2c297b59713291338988ed7598b94b371f3`. Use `git rev-parse HEAD` for the tip including documentation. The branch starts from `d09a7af`, which already contains M1. Merges `23347e8` and `61bda61` preserve M2 and M3.
 
-The release candidate binds the production WalletFactory to MultiSigAccount, deploys the pinned EntryPoint and DemoToken, and connects React directly to the ERC-4337 client modules. Changes cover the factory and deployment script, the Node demo and check commands, the React wallet and proposal flow, and GitHub Actions. Phase 0 remains available as a test-only probe.
+**Completed** Production deployment, live React and ERC-4337 integration, signed gas preflight, resumable receipt checks, defensive file import limits, CI and grading traceability. The changes are in contracts, scripts, src, test/browser, .github/workflows and docs. Run `git diff --stat d09a7af..HEAD` for the full file list.
 
-The pinned Node/npm `npm run check` passed 81 Forge and six JavaScript tests, ABI and format checks, Vite build, the Phase 0 probe, and the production ETH/TKN Alto run. Review the final report for the latest verification and outstanding release gates.
+**Verified** `npm run check` passed format, ABI, compile, 81 Forge tests, six JS tests, Vite and both Anvil/Alto checks. Chrome passed the two-owner ETH and TKN demo, failed execution, event updates and 390 px navigation. The [release report](reports/FINAL_RELEASE_REPORT.md) records the exact results and limits.
 
-Next, complete the Chrome and actual MetaMask verification, reconcile the original university sources if supplied, and confirm the candidate's Actions run before updating main.
+**Open** Cross-check the original standalone project spec if supplied. Complete actual MetaMask onboarding in a disposable profile if authorized. Confirm GitHub Actions for the final candidate and then advance main to the same tested commit.
