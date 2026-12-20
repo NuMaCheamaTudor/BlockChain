@@ -1,0 +1,21 @@
+{
+    "wallet": "0xCafac3dD18aC6c6e92c921884f9E4176737C052c",
+    "creationTx": "0x2649a8bd8bf67cb084e043c998e6d9b89c9e4f57d11a48e048ba147daed5ec9d",
+    "ETH": {
+        "userOpHash": "0xa714702891255a92bc721dbcd5a5d06a9f6d38d837e8b9b32ef4efe90244bbe7",
+        "bundleTx": "0xa8e2e198674153d761268c6d54b953db6e7e1e30b9541a5ffafbd537d9c1454a",
+        "nonce": "0",
+        "gasUsed": "172451",
+        "gasCostWei": "199618982792653",
+        "quote": "Raw estimate: call 16323 \u00b7 verif 49783 \u00b7 preVerif 49104. Recommended minimums (\u2265125% & floor): call 100000 \u00b7 verif 200000 \u00b7 preVerif 100000. EntryPoint charges 10% of unused callGas above 40,000."
+    },
+    "TKN": {
+        "userOpHash": "0xbdb7a5847ddef79c6abdf71f9898bb769429c6379c179ff7d116e4715c9e4cb8",
+        "bundleTx": "0x36e2057d6ee402efb101fc5bb22e749d9ce65b4fc7bfc158a1d88f2a8e22341b",
+        "nonce": "1",
+        "gasUsed": "178230",
+        "gasCostWei": "250561121536440",
+        "quote": "Raw estimate: call 38295 \u00b7 verif 30741 \u00b7 preVerif 49925. Recommended minimums (\u2265125% & floor): call 100000 \u00b7 verif 200000 \u00b7 preVerif 100000. EntryPoint charges 10% of unused callGas above 40,000."
+    },
+    "cid": "bafkreicdfnf3gxatsdi2gdnyacvnxww4wt4ydsystzsc7lbga62aq37c5q"
+}
