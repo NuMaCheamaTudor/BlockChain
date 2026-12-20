@@ -10,3 +10,5 @@ src/contracts/addresses.json
 *.log
 *.key
 *.pem
+playwright-report/
+test-results/
