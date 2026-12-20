@@ -3,28 +3,41 @@ name: Wallet checks
 on:
   pull_request:
   push:
-    branches: [main, integration/final, codex/oracle-ipfs]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
+    name: Lint, contracts, unit tests, build and protocol E2E
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - name: Install pinned Kubo
-        run: |
-          archive=kubo_v0.43.1_linux-amd64.tar.gz
-          curl --fail --silent --show-error --location --retry 3 "https://github.com/ipfs/kubo/releases/download/v0.43.1/$archive" -o "$RUNNER_TEMP/$archive"
-          cd "$RUNNER_TEMP"
-          echo "3f2bf974ab2a3ec6d997fac7d8cb46f59983a7cddd0b55ef998e6ce379155fb2  $archive" | sha256sum --check
-          tar -xzf "$archive"
-          echo "$RUNNER_TEMP/kubo" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup
+      # Lint, format, Solidity build, ABI drift, Forge, JS unit tests, Vite build, spike, Alto E2E and real Kubo.
       - run: npm run check -- --ipfs
+
+  browser:
+    name: Browser E2E on the real stack (injected test provider)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-e2e-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14

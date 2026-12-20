@@ -1,7 +1,7 @@
 // M2 · ERC-4337 v0.8 UserOperation client for the multisig wallet (integration contract v1).
 // Browser-safe: ethers, fetch and TextEncoder only. ctx = { provider, bundlerUrl, deployment, wallet }:
 // an ethers Provider (BrowserProvider in the app), the bundler endpoint, the v1 address manifest and the
-// selected smart wallet. Errors carry code DOMAIN, INVALID_PROPOSAL, STALE_NONCE, INVALID_SIGNATURE,
+// selected smart wallet. Errors carry code DOMAIN, INVALID_PROPOSAL, STALE_NONCE, NONCE_AHEAD, INVALID_SIGNATURE,
 // INSUFFICIENT_SIGNATURES, INSUFFICIENT_FUNDS, ESTIMATION, BUNDLER or RPC, and the original cause.
 import { Contract, Interface, TypedDataEncoder, getAddress, solidityPacked, toQuantity } from 'ethers'
 import accountAbi from '../contracts/abi/IMultiSigAccount.json' with { type: 'json' }
@@ -42,7 +42,7 @@ function fail(code, message, cause, details) {
   return Object.assign(new Error(message, cause === undefined ? undefined : { cause }), { code }, details)
 }
 
-const CODES = new Set(['DOMAIN', 'INVALID_PROPOSAL', 'STALE_NONCE', 'INVALID_SIGNATURE', 'INSUFFICIENT_SIGNATURES',
+const CODES = new Set(['DOMAIN', 'INVALID_PROPOSAL', 'STALE_NONCE', 'NONCE_AHEAD', 'INVALID_SIGNATURE', 'INSUFFICIENT_SIGNATURES',
   'INSUFFICIENT_FUNDS', 'ESTIMATION', 'BUNDLER', 'RPC'])
 const isRejection = error => error?.code === 4001 || error?.code === 'ACTION_REJECTED' || error?.info?.error?.code === 4001
 
@@ -376,6 +376,9 @@ export async function inspect(ctx, proposal) {
     throw fail('INVALID_PROPOSAL', 'userOpHash does not match the operation fields. The proposal was altered.')
   }
   const { ep, owners, threshold, nonce } = await load(ctx)
+  if (BigInt(checked.userOperation.nonce) > nonce) {
+    throw fail('NONCE_AHEAD', `Proposal nonce ${BigInt(checked.userOperation.nonce)} is ahead of the wallet nonce ${nonce} your provider reports.`)
+  }
   if (BigInt(checked.userOperation.nonce) !== nonce) {
     throw fail('STALE_NONCE', `Proposal nonce ${BigInt(checked.userOperation.nonce)} but the wallet is at ${nonce}. Create a new proposal.`)
   }

@@ -206,6 +206,7 @@ export default function BalancesFundingPanel({
               <span className="metric-label">Send ETH to Wallet</span>
               <input
                 className="input input-mono"
+                aria-label="Send ETH to Wallet"
                 value={ethAmount}
                 onChange={(e) => setEthAmount(e.target.value)}
                 placeholder="0.05"
@@ -226,6 +227,7 @@ export default function BalancesFundingPanel({
               <span className="metric-label">Transfer {tokenSymbol} to Wallet</span>
               <input
                 className="input input-mono"
+                aria-label={`Transfer ${tokenSymbol} to Wallet`}
                 value={tknAmount}
                 onChange={(e) => setTknAmount(e.target.value)}
                 placeholder="10"
@@ -247,6 +249,7 @@ export default function BalancesFundingPanel({
               <span className="metric-label">EntryPoint depositTo</span>
               <input
                 className="input input-mono"
+                aria-label="EntryPoint depositTo"
                 value={depositAmount}
                 onChange={(e) => setDepositAmount(e.target.value)}
                 placeholder="0.02"
