@@ -2,7 +2,8 @@
 //   node scripts/deploy.mjs            product WalletFactory on RPC_URL, writes src/contracts/addresses.json
 //   add --fresh                        own ephemeral Anvil on a free loopback port, discarded at exit, no manifest
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { Contract, getAddress } from 'ethers'
@@ -25,14 +26,20 @@ export async function freshChain() {
 export async function deployStack(url) {
   const provider = await localChain(url)
   try {
-    const forge = (args, env = {}) =>
-      execFileSync(binary('forge'), [...args, '--root', 'contracts'], { stdio: 'inherit', env: { ...process.env, ...env } })
-    forge(['build'])
+    // Keep draining the disposable Anvil child's pipes while Forge broadcasts.
+    const forge = async (args, env = {}) => {
+      const child = spawn(binary('forge'), [...args, '--root', 'contracts'], {
+        stdio: 'inherit', env: { ...process.env, ...env },
+      })
+      const [code, signal] = await once(child, 'close')
+      assert.equal(code, 0, `Forge ${args[0]} failed (${signal ?? code})`)
+    }
+    await forge(['build'])
     // Account 0 deploys and keeps the token remainder. Accounts 1-3 are the demo owners.
     const [deployer, ...others] = (await rpc(url, 'eth_accounts')).map(getAddress)
     const seeds = others.slice(0, 3)
     assert(deployer && seeds.length === 3, 'Expected unlocked Anvil development accounts')
-    forge(['script', 'contracts/script/Deploy.s.sol:Deploy', '--rpc-url', url, '--broadcast', '--slow',
+    await forge(['script', 'contracts/script/Deploy.s.sol:Deploy', '--rpc-url', url, '--broadcast', '--slow',
       '--unlocked', '--sender', deployer], {
       SEED_ACCOUNTS: seeds.join(',')
     })

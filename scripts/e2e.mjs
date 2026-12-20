@@ -14,7 +14,7 @@ import { addApproval, signApproval } from '../src/utils/SignatureUtils.js'
 import { exportProposal, importProposal, inspect, pack, prepare, quote, receipt, submit } from '../src/utils/UserOperation.js'
 
 const flags = process.argv.slice(2)
-for (const flag of flags) assert(flag === '--fresh', `Unknown option ${flag}`)
+for (const flag of flags) assert(['--fresh', '--ipfs'].includes(flag), `Unknown option ${flag}`)
 const fresh = flags.includes('--fresh')
 
 let url, bundlerUrl, deployment
@@ -177,6 +177,10 @@ try {
   await rejectsWith(submit(ctxB, tokenComplete), 'STALE_NONCE', 'resubmission of the executed TKN proposal')
   console.log(`11. TKN UserOperation ${tokenHash} succeeded in ${tokenResult.txHash}: recipient +${tokenTransfer.amount} base units, ` +
     `nonce 1 -> 2, actualGasUsed ${tokenResult.actualGasUsed}, actualGasCost ${tokenResult.actualGasCost} wei`)
+  if (flags.includes('--ipfs')) {
+    const { checkIpfs } = await import('./check-ipfs.mjs')
+    await checkIpfs(url, tokenResult)
+  }
 } finally {
   provider.destroy()
   stop()

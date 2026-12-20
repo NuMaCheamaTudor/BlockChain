@@ -3,7 +3,7 @@ name: Wallet checks
 on:
   pull_request:
   push:
-    branches: [main, integration/final]
+    branches: [main, integration/final, codex/oracle-ipfs]
 
 permissions:
   contents: read
@@ -19,4 +19,12 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run check
+      - name: Install pinned Kubo
+        run: |
+          archive=kubo_v0.43.1_linux-amd64.tar.gz
+          curl --fail --silent --show-error --location --retry 3 "https://github.com/ipfs/kubo/releases/download/v0.43.1/$archive" -o "$RUNNER_TEMP/$archive"
+          cd "$RUNNER_TEMP"
+          echo "3f2bf974ab2a3ec6d997fac7d8cb46f59983a7cddd0b55ef998e6ce379155fb2  $archive" | sha256sum --check
+          tar -xzf "$archive"
+          echo "$RUNNER_TEMP/kubo" >> "$GITHUB_PATH"
+      - run: npm run check -- --ipfs

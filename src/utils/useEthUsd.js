@@ -12,12 +12,12 @@ export function useEthUsd(provider, address, chainId) {
   const [result, setResult] = useState(null)
   useEffect(() => {
     if (!provider || !address) return
-    const oracle = new Contract(address, ABI, provider)
     let active = true
     let timer
     async function refresh() {
       let quote
       try {
+        const oracle = new Contract(address, ABI, provider)
         const [price, decimals, updatedAt] = await oracle.readPrice()
         quote = {
           price, decimals, updatedAt,
