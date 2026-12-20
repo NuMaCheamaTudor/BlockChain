@@ -14,6 +14,7 @@ import {
   verifyDeployment,
 } from './utils/EthersUtils.js'
 import { buildFingerprint, reconcileChainFingerprint } from './utils/storage.js'
+import { useEthUsd } from './utils/useEthUsd.js'
 import Sidebar from './components/Sidebar.jsx'
 import TopHeader from './components/TopHeader.jsx'
 import MobileDock from './components/MobileDock.jsx'
@@ -71,6 +72,7 @@ export default function App() {
       wallet: selectedWallet?.address ?? null,
     }
   }, [session?.provider, deploymentState.deployment, deployCheck?.ok, selectedWallet?.address])
+  const ethUsd = useEthUsd(ctx?.provider, ctx?.deployment.ethUsdOracle, ctx?.deployment.chainId)
 
   const resetWalletState = useCallback(() => {
     walletDataSeqRef.current += 1
@@ -422,6 +424,7 @@ export default function App() {
                   ctx={ctx}
                   eoaBalance={eoaBalance}
                   walletBalances={walletBalances}
+                  ethUsd={ethUsd}
                   tokenSymbol={deployCheck?.tokenSymbol ?? 'TKN'}
                   tokenDecimals={deployCheck?.tokenDecimals ?? 18}
                   refreshing={refreshingBalances}
@@ -437,6 +440,7 @@ export default function App() {
                   session={session}
                   selectedWallet={selectedWallet}
                   walletBalances={walletBalances}
+                  ethUsd={ethUsd}
                   fingerprint={fingerprint}
                   tokenSymbol={deployCheck?.tokenSymbol ?? 'TKN'}
                   tokenDecimals={deployCheck?.tokenDecimals ?? 18}

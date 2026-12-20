@@ -40,7 +40,8 @@ export async function deployStack(url) {
     // Trust only mined receipts and live reads, not the simulation.
     const run = artifact('contracts/broadcast/Deploy.s.sol/31337/run-latest.json')
     const returned = name => getAddress(run.returns[name].value)
-    const deployed = { entryPoint: returned('entryPoint'), factory: returned('factory'), demoToken: returned('token') }
+    const deployed = { entryPoint: returned('entryPoint'), factory: returned('factory'), demoToken: returned('token'),
+      ethUsdOracle: returned('oracle') }
     let fromBlock
     for (const { hash } of run.transactions) {
       const receipt = await provider.getTransactionReceipt(hash)
@@ -60,6 +61,11 @@ export async function deployStack(url) {
       ['Demo Token', 'TKN', 18n, SUPPLY])
     for (const seed of seeds) assert.equal(await token.balanceOf(seed), SEED)
     assert.equal(await token.balanceOf(deployer), SUPPLY - SEED * BigInt(seeds.length))
+    const oracle = new Contract(deployed.ethUsdOracle, [
+      'function readPrice() view returns (uint256 price, uint8 decimals, uint256 updatedAt)'
+    ], provider)
+    const [price, decimals, updatedAt] = await oracle.readPrice()
+    assert(price === 2_000n * 10n ** 8n && decimals === 8n && updatedAt > 0n, 'Unexpected simulated ETH/USD quote')
 
     const addresses = { chainId: '31337', ...deployed, fromBlock: String(fromBlock) }
     console.log(`Attested WalletFactory deployment on ${url}`, addresses)

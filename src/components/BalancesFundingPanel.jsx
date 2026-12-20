@@ -9,11 +9,13 @@ import {
   shortHash,
 } from '../utils/EthersUtils.js'
 import { IconChevronRight, IconCoins, IconFlame, IconWallets } from './Icons.jsx'
+import UsdEstimate from './UsdEstimate.jsx'
 
 export default function BalancesFundingPanel({
   ctx,
   eoaBalance,
   walletBalances,
+  ethUsd,
   tokenSymbol = 'TKN',
   tokenDecimals = 18,
   refreshing,
@@ -108,6 +110,7 @@ export default function BalancesFundingPanel({
             <div className="metric-sub">
               {eoaBalance !== null && eoaBalance !== undefined ? `${eoaBalance.toString()} wei` : 'Not connected'}
             </div>
+            <UsdEstimate value={eoaBalance} quote={ethUsd} />
           </div>
 
           <div className="metric-pill-card">
@@ -126,6 +129,7 @@ export default function BalancesFundingPanel({
             <div className="metric-sub">
               {walletBalances ? `${walletBalances.eth.toString()} wei` : 'Select a wallet'}
             </div>
+            <UsdEstimate value={walletBalances?.eth} quote={ethUsd} />
           </div>
 
           <div className="metric-pill-card">
@@ -164,6 +168,7 @@ export default function BalancesFundingPanel({
             <div className="metric-sub">
               {walletBalances ? `${walletBalances.deposit.toString()} wei` : 'Prefunds UserOps'}
             </div>
+            <UsdEstimate value={walletBalances?.deposit} quote={ethUsd} />
           </div>
         </div>
       </section>
@@ -206,6 +211,7 @@ export default function BalancesFundingPanel({
                 placeholder="0.05"
                 disabled={Boolean(busyKind)}
               />
+              <UsdEstimate value={ethAmount} quote={ethUsd} />
               <button
                 type="button"
                 className="btn btn-primary btn-sm"

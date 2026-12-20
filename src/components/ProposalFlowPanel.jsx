@@ -18,6 +18,7 @@ import {
   savePendingOp,
 } from '../utils/storage.js'
 import { IconFlame, IconProposal, IconShield } from './Icons.jsx'
+import UsdEstimate from './UsdEstimate.jsx'
 
 const POLL_INTERVAL_MS = 1000
 const MAX_POLL_ATTEMPTS = 45
@@ -50,6 +51,7 @@ export default function ProposalFlowPanel({
   session,
   selectedWallet,
   walletBalances,
+  ethUsd,
   fingerprint,
   tokenSymbol = 'TKN',
   tokenDecimals = 18,
@@ -755,6 +757,7 @@ export default function ProposalFlowPanel({
               onChange={(e) => handleFieldChange(setAmountInput)(e.target.value)}
               disabled={!canEditProposal || Boolean(busyAction)}
             />
+            {asset === 'ETH' && <UsdEstimate value={amountInput} quote={ethUsd} />}
           </div>
         </div>
 
@@ -1082,6 +1085,7 @@ export default function ProposalFlowPanel({
                     view.transfer.asset === 'ETH' ? 18 : tokenDecimals
                   )}{' '}
                   {view.transfer.asset === 'ETH' ? 'ETH' : tokenSymbol} ({view.transfer.amount.toString()} units)
+                  {view.transfer.asset === 'ETH' && <><br /><UsdEstimate value={view.transfer.amount} quote={ethUsd} /></>}
                 </span>
               </div>
               <div className="kv-item">
