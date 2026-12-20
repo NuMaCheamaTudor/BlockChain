@@ -15,21 +15,21 @@ The original rubric and Topic 12 description were read from the course archive. 
 | `npm run check` with Node 22.14.0 and npm 10.9.2 | Passed format, contract compilation, ABI comparison, 81 Forge tests, six JavaScript tests, Vite build, the compatibility spike and the production Alto E2E |
 | Production two-owner E2E | Created and discovered a 2-of-3 account, funded ETH and TKN, rejected insufficient and duplicate approvals and an altered proposal, and delivered 0.01 ETH and 1 TKN through Alto |
 | Gas and nonce | Quoted with Alto, increased a limit before signing, refused a low limit and insufficient reserve, checked receipt charges against the deposit and effective fee, and rejected stale proposals after execution |
-| Actual React UI in Chrome | Wallet creation and discovery, funding all three balances, an injected user rejection, JSON download/import across two owner contexts, both transfers, and receipt display |
+| Compiled React UI in Chrome | Wallet creation and discovery, funding all three balances, an injected user rejection, rejection of an oversized file, JSON download/import across two owner contexts, both transfers, and receipt display |
 | Browser failure and observer | A test-only balance change after Alto queued a bundle caused inner execution to fail. The outer receipt succeeded, the nonce advanced, EntryPoint charged gas, and React displayed TransferFailed. An independent ETH deposit updated the open balance screen, and activity showed the mined operations. |
 | Responsive browser navigation | Owner switching and all four mobile sections passed at 390 px without horizontal page overflow |
 | `npm audit --omit=dev` | Zero runtime dependency advisories reported at verification time |
-| MetaMask | The desktop app was exercised with an EIP-1193 bridge to unlocked Anvil accounts. The actual extension loaded in an isolated Chromium profile. Extension onboarding and signing were pending consent at the time of this report. |
+| MetaMask | The React app was exercised with an EIP-1193 bridge to unlocked Anvil accounts. The actual extension loaded in an isolated Chromium profile. Extension onboarding and signing were pending consent at the time of this report. |
 
 ### Sample browser receipts
 
-Wallet `0x0ed2E86FcE2e5A7965f59708c01f88a722BC7f07`. All three outer receipts have status 1. Hashes refer to the disposable browser demo chain.
+Wallet `0x8dAF17A20c9DBA35f005b6324F493785D239719d`. All three outer receipts have status 1. Hashes refer to the disposable browser demo chain.
 
 | Operation | Nonce | Inner result | Gas used | Charge (wei) | Outer transaction |
 |---|---:|---|---:|---:|---|
-| 0.01 ETH | 0 | Success | 172450 | 173610601261300 | `0xb68b826a15ad1a3f2f0bb435a3f50ded2af3e2f0f8bdbd9caef8fc8e97018828` |
-| 1 TKN | 1 | Success | 162839 | 198083652350316 | `0x0fc27b264190149637642102bd417b73d59462210882a3939ed5bbddf2bc1682` |
-| 0.01 ETH, injected failure | 2 | TransferFailed | 156139 | 232107533119167 | `0xf86b8465d3c59854e145622b116f86884b5e909162bd596ba17778762127fec3` |
+| 0.01 ETH | 0 | Success | 172451 | 172662142968615 | `0x3d1f914eb7cb60f1b2324eeb0435280a4283f5bbc87c3fe32c6fbf35bec2abf3` |
+| 1 TKN | 1 | Success | 178230 | 215573097683190 | `0x9573c70529a146eb371b5fb8c5fbe8ff8c04636894294fd30339cd8191afe9d6` |
+| 0.01 ETH, injected failure | 2 | TransferFailed | 156140 | 221155210640180 | `0x37b8c3a129a47231da8e247e93979a9c40a0161e2251d091b09a4290d5c002d8` |
 
 ### Laboratory 10 analysis
 
