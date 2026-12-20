@@ -961,7 +961,7 @@ body {
   font-family: var(--font-mono);
   font-size: 0.71rem;
   color: var(--text-dim);
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 /* Gas Cost Bar Visualizer (Nexio Monthly Income inspired) */
@@ -1131,7 +1131,7 @@ body {
 .mono {
   font-family: var(--font-mono);
   font-size: 0.79rem;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .muted {
@@ -1239,7 +1239,7 @@ body {
   font-family: var(--font-mono);
   font-size: 0.79rem;
   color: var(--text);
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .divider {

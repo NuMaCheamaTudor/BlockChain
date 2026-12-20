@@ -10,7 +10,7 @@ import {
   queryHistory,
   reconnectSilent,
   subscribe,
-  switchToAnvil,
+  switchConnectedToAnvil,
   verifyDeployment,
 } from './utils/EthersUtils.js'
 import { buildFingerprint, reconcileChainFingerprint } from './utils/storage.js'
@@ -171,7 +171,7 @@ export default function App() {
   const handleSwitchNetwork = async () => {
     setConnectError(null)
     try {
-      await switchToAnvil()
+      await switchConnectedToAnvil()
       const nextSession = await reconnectSilent()
       await hydrateSession(nextSession)
     } catch (err) {

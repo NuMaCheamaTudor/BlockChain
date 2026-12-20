@@ -109,6 +109,7 @@ export function loadDeployment() {
 
 /**
  * Offers switching MetaMask to Anvil 31337, adding the network on 4902 with user consent.
+ * Resolves to 'added' when the network was new to MetaMask, otherwise 'switched'.
  */
 export async function switchToAnvil(ethereum = window?.ethereum) {
   if (!ethereum) {
@@ -119,6 +120,7 @@ export async function switchToAnvil(ethereum = window?.ethereum) {
       method: 'wallet_switchEthereumChain',
       params: [{ chainId: ANVIL_CHAIN_HEX }],
     })
+    return 'switched'
   } catch (error) {
     const code = error?.code ?? error?.error?.code
     if (code === 4902) {
@@ -126,16 +128,26 @@ export async function switchToAnvil(ethereum = window?.ethereum) {
         method: 'wallet_addEthereumChain',
         params: [ANVIL_NETWORK_PARAMS],
       })
-      return
+      return 'added'
     }
     throw error
   }
 }
 
 /**
+ * Moves an already connected site to Anvil. If MetaMask had to add the network, the site's existing
+ * permission does not cover signing on it, so the account permission is requested again.
+ */
+export async function switchConnectedToAnvil(ethereum = window?.ethereum) {
+  if (await switchToAnvil(ethereum) === 'added') {
+    await ethereum.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] })
+  }
+}
+
+/**
  * v1 contract export:
  * async connect() -> { provider, signer, address }
- * Explicitly requests eth_requestAccounts, checks chain 31337 (offering switch/add),
+ * Offers switching to (or adding) chain 31337, then explicitly requests eth_requestAccounts,
  * wraps window.ethereum in BrowserProvider and returns signer & EIP-55 address.
  */
 export async function connect({ autoSwitchChain = true } = {}) {
@@ -147,21 +159,25 @@ export async function connect({ autoSwitchChain = true } = {}) {
     )
   }
 
+  // Select Anvil before asking for accounts. MetaMask 13 grants a site signing rights only on the networks
+  // it knows when the site connects, so a site connected first and moved to a newly added Anvil afterwards
+  // is refused (4100) on its first transaction or signature.
+  if (autoSwitchChain && BigInt(await ethereum.request({ method: 'eth_chainId' })) !== ANVIL_CHAIN_ID) {
+    try {
+      await switchToAnvil(ethereum)
+    } catch (error) {
+      // A declined switch still connects; the app then offers "Switch to 31337".
+      if ((error?.code ?? error?.error?.code) !== 4001) throw error
+    }
+  }
+
   const accounts = await ethereum.request({ method: 'eth_requestAccounts' })
   if (!Array.isArray(accounts) || accounts.length === 0) {
     throw createUiError('DISCONNECTED', 'No MetaMask account is connected or unlocked.')
   }
 
-  let provider = new BrowserProvider(ethereum, undefined, { polling: true })
-  let network = await provider.getNetwork()
-
-  if (network.chainId !== ANVIL_CHAIN_ID && autoSwitchChain) {
-    await switchToAnvil(ethereum)
-    provider.destroy()
-    provider = new BrowserProvider(ethereum, undefined, { polling: true })
-    network = await provider.getNetwork()
-  }
-
+  const provider = new BrowserProvider(ethereum, undefined, { polling: true })
+  const network = await provider.getNetwork()
   const signer = await provider.getSigner()
   const address = getAddress(await signer.getAddress())
 
@@ -786,6 +802,15 @@ export function mapError(error) {
     }
   }
 
+  if (rawCode === 4100 || error?.error?.code === 4100 || error?.info?.error?.code === 4100) {
+    return {
+      code: 'UNAUTHORIZED',
+      title: 'MetaMask has not authorized this site on Anvil',
+      message: 'MetaMask refused the request for this account on chain 31337.',
+      action: 'In MetaMask, disconnect this site, then click Connect MetaMask here while Anvil is selected.',
+    }
+  }
+
   if (rawCode === 4902) {
     return {
       code: 'WRONG_CHAIN',
@@ -813,6 +838,10 @@ export function mapError(error) {
     INVALID_PROPOSAL: {
       title: 'Invalid or tampered proposal',
       action: 'Reject this file. It was modified, uses an unsupported call, or is not a valid v1 proposal.',
+    },
+    NONCE_AHEAD: {
+      title: 'Wallet has not reached this nonce yet',
+      action: 'If another owner just executed an operation, MetaMask may not have synced the new block yet. Wait a few seconds and import again.',
     },
     STALE_NONCE: {
       title: 'Stale nonce (AA25)',

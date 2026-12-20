@@ -143,6 +143,31 @@ export default function ProposalFlowPanel({
     }
   }, [])
 
+  // Another owner may execute or replace the open proposal. When the observer refreshes wallet data,
+  // re-check it against live state so an executed operation is not left on screen as awaiting approvals.
+  useEffect(() => {
+    if (!proposal || !view || !ctx?.wallet || receiptResult || pendingOp || busyAction) return
+    if (!['idle', 'user_rejected'].includes(phase)) return
+    let cancelled = false
+    operations.inspect(ctx, proposal)
+      .then((live) => { if (!cancelled) setView(live) })
+      .catch((err) => {
+        if (cancelled || err.code !== 'STALE_NONCE') return
+        setProposal(null)
+        setView(null)
+        setPhase('idle')
+        saveLocalProposal(fingerprint, ctx.wallet, null)
+        setInfoBanner({
+          tone: 'blue',
+          title: 'Proposal no longer current',
+          text: `${err.message} It was executed or replaced on-chain. Check Activity for the result.`,
+        })
+      })
+    return () => { cancelled = true }
+    // Re-run only when the observer delivers fresh wallet data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walletBalances])
+
   const buildTransfer = () => {
     const trimmed = recipient.trim()
     if (!isAddress(trimmed)) {
